@@ -1,0 +1,35 @@
+# eurogrid-lakehouse
+
+An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
+
+**Status:** Phase 1 in progress. The local lakehouse stack runs, but no data is ingested yet.
+
+## How to run
+You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
+[uv](https://docs.astral.sh/uv/getting-started/installation/).
+
+On WSL2, enable your distribution in Docker Desktop (Settings > Resources > WSL integration) and clone into the
+Linux filesystem (`~/`), because `/mnt/c` and `/mnt/d` are much slower.
+
+```bash
+make setup   # install the Python workspace and the git hooks
+make .env    # create .env from .env.example
+make up      # build and start the stack
+make smoke   # write a table with PyIceberg, read it back with DuckDB
+```
+
+| What | Where |
+|---|---|
+| Dagster | http://localhost:3000 |
+| Lakekeeper | http://localhost:8181 |
+| S3 endpoint | http://localhost:8333 |
+
+`make down` stops the stack and keeps the data; `make clean` deletes it. Run `make` to list every command.
+
+To use your own passwords, edit `.env` before the first `make up`: they are stored in the data volumes, so
+changing them later requires `make clean`.
+
+## Documentation
+- [Architecture](docs/architecture.md)
+- Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
+  [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md)

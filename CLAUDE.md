@@ -90,8 +90,8 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ## Phases and definition of done
 
 ### Phase 1: batch lakehouse (local)
-- [ ] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
-- [ ] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
+- [x] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
+- [x] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
 - [ ] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
 - [ ] Open-Meteo client (hourly weather for a few points per zone)
 - [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
