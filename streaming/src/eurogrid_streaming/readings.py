@@ -17,6 +17,7 @@ type Event = dict[str, object]
 
 SCHEMA_VERSION = 1
 CELL_S = 60  # registers add up the power in the middle of every minute
+CELLS_PER_HOUR = 60
 
 # Only to give registers a plausible value at the start of the simulation.
 TYPICAL_YIELD_KWH_PER_KWP = 1300
@@ -63,6 +64,7 @@ class DeviceReader:
         )
         self._power = power
         self._cell_power: tuple[int, float] | None = None
+        self._catch_up(start)
 
     def power_w(self, timestamp: float) -> float:
         """Return the power with the sign of the contract: import is positive, export negative."""
@@ -99,6 +101,15 @@ class DeviceReader:
             event["energy_export_wh"] = out
         return event
 
+    def _catch_up(self, timestamp: float) -> None:
+        """Count what happened during a long stop in steps of an hour, to keep starting fast."""
+        while (self.state.cell + 2 * CELLS_PER_HOUR) * CELL_S <= timestamp:
+            middle = (self.state.cell + CELLS_PER_HOUR / 2) * CELL_S
+            energy = self._split(self.power_w(middle) * CELLS_PER_HOUR * CELL_S / 3600)
+            self.state.registers.into_home += energy.into_home
+            self.state.registers.out += energy.out
+            self.state.cell += CELLS_PER_HOUR
+
     def _advance(self, timestamp: float) -> None:
         """Add all minutes that are complete."""
         current = int(timestamp // CELL_S)
@@ -117,7 +128,10 @@ class DeviceReader:
         """Return the energy of the first `seconds` of a minute."""
         if self._cell_power is None or self._cell_power[0] != cell:
             self._cell_power = (cell, self.power_w((cell + 0.5) * CELL_S))
-        energy = self._cell_power[1] * seconds / 3600
+        return self._split(self._cell_power[1] * seconds / 3600)
+
+    def _split(self, energy: float) -> Registers:
+        """Put energy in the right register, by its sign and the type of device."""
         if self.device.device_type is DeviceType.INVERTER:
             return Registers(out=energy)
         return Registers(into_home=max(energy, 0.0), out=max(-energy, 0.0))

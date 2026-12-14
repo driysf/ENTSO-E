@@ -199,6 +199,40 @@ services:
       kafka:
         condition: service_healthy
 
+  simulator:
+    image: eurogrid/simulator:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/dagster/Dockerfile
+      target: simulator
+    profiles: ["streaming"]
+    restart: unless-stopped
+    stop_grace_period: 30s # sends what is on the way and saves the registers
+    environment:
+      ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
+      ICEBERG_WAREHOUSE: lakehouse
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # Optional settings from .env. Empty means the default.
+      SIM_DEVICES: ${SIM_DEVICES:-}
+      SIM_INTERVAL_S: ${SIM_INTERVAL_S:-}
+      SIM_SEED: ${SIM_SEED:-}
+      SIM_PV_SHARE: ${SIM_PV_SHARE:-}
+      SIM_NETWORK_DELAY_S: ${SIM_NETWORK_DELAY_S:-}
+      SIM_LATE: ${SIM_LATE:-}
+      SIM_VERY_LATE: ${SIM_VERY_LATE:-}
+      SIM_DUPLICATE: ${SIM_DUPLICATE:-}
+      SIM_BAD: ${SIM_BAD:-}
+      SIM_COUNTER_RESET: ${SIM_COUNTER_RESET:-}
+      SIM_DRIFTING_DEVICES: ${SIM_DRIFTING_DEVICES:-}
+      SIM_LOCAL_TIME_DEVICES: ${SIM_LOCAL_TIME_DEVICES:-}
+    volumes:
+      - simulator-state:/app/state
+    depends_on:
+      kafka-topics:
+        condition: service_completed_successfully
+      lakekeeper-init:
+        condition: service_completed_successfully
+
   smoke:
     profiles: ["test"]
     image: eurogrid/smoke:local
@@ -219,3 +253,4 @@ volumes:
   kafka-data:
   postgres-data:
   seaweedfs-data:
+  simulator-state:

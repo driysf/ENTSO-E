@@ -78,7 +78,7 @@ class ZoneWeather:
 
     def __init__(self, hours: Mapping[tuple[Zone, int], HourlyWeather]) -> None:
         """Take the hourly weather by zone and start of the hour (Unix time)."""
-        self._hours = hours
+        self._hours = dict(hours)
         self._cache: dict[tuple[Zone, int], tuple[float, float]] = {}
         self._positions = {
             zone: (
@@ -87,6 +87,10 @@ class ZoneWeather:
             )
             for zone, points in SOLAR_POINTS.items()
         }
+
+    def update(self, hours: Mapping[tuple[Zone, int], HourlyWeather]) -> None:
+        """Take newer data. An hour that has begun keeps the weather it began with."""
+        self._hours.update(hours)
 
     def at(self, zone: Zone, timestamp: float) -> Conditions:
         """Return the weather of a zone at a moment."""

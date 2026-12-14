@@ -50,6 +50,19 @@ change, the silver days that depend on them are rebuilt.
 
 Details: [silver weather](adr/0007-silver-weather.md).
 
+## Streaming
+```mermaid
+flowchart LR
+    silver[(silver weather)] --> sim[meter simulator]
+    sim -- "readings" --> kafka[Kafka: meter-readings]
+    sim -- "device list" --> devices[(reference.devices)]
+```
+
+The simulator produces readings of smart meters and PV inverters, including late, duplicated and broken ones. The
+format is a [JSON Schema file](../quality/contracts/meter-reading.v1.schema.json).
+
+Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simulator](adr/0009-meter-simulator.md).
+
 ## Services
 
 | Service | Role |
@@ -65,3 +78,4 @@ Details: [silver weather](adr/0007-silver-weather.md).
 | `smoke` | Integration test, only started by `make smoke` and `make stream-smoke` |
 | `kafka` | Event broker, one node in KRaft mode. Started by `make stream` |
 | `kafka-topics` | One-shot: creates the topics |
+| `simulator` | Smart meters and PV inverters. Started by `make stream` |

@@ -24,6 +24,11 @@ RUN uv sync --frozen --all-packages && python -c "$INSTALL_DUCKDB_EXTENSIONS"
 COPY quality quality
 COPY tests tests
 
+FROM base AS simulator
+RUN useradd --create-home simulator && install -d -o simulator /app/state
+USER simulator
+CMD ["python", "-m", "eurogrid_streaming"]
+
 FROM base AS dagster
 ENV DAGSTER_HOME=/opt/dagster
 # dbt writes its artifacts next to the project.

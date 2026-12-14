@@ -1,5 +1,6 @@
 """Prove that Kafka accepts events, keeps the order per device and has our topic as configured."""
 
+import json
 import os
 import uuid
 from collections.abc import Iterator
@@ -7,6 +8,13 @@ from collections.abc import Iterator
 import pytest
 from confluent_kafka import Consumer, KafkaError, Producer
 from confluent_kafka.admin import AdminClient, ConfigResource, NewTopic
+from eurogrid_streaming.devices import make_sites
+from eurogrid_streaming.faults import FaultRates
+from eurogrid_streaming.publisher import KafkaPublisher
+from eurogrid_streaming.simulation import Simulation
+from eurogrid_streaming.weather import ZoneWeather
+
+from ..streaming.test_contract import VALIDATOR
 
 pytestmark = pytest.mark.streaming
 
@@ -56,6 +64,37 @@ def test_events_of_a_device_arrive_in_order(topic: str) -> None:
     consumer.close()
 
     assert received == {f"device-{i}": list(range(i, 30, 3)) for i in range(3)}
+
+
+def test_simulated_events_arrive_complete_with_their_labels(topic: str) -> None:
+    start = 1_782_900_000
+    simulation = Simulation(make_sites(1, 20, 0.3), ZoneWeather({}), FaultRates(bad=0.1), 10, start)
+    deliveries = [*simulation.advance(start + 600), *simulation.drain()]
+    publisher = KafkaPublisher(str(SERVERS["bootstrap.servers"]), topic)
+    for delivery in deliveries:
+        publisher.send(delivery)
+    publisher.flush()
+    assert (publisher.sent, publisher.failed) == (len(deliveries), 0)
+
+    consumer = Consumer({**SERVERS, "group.id": topic, "auto.offset.reset": "earliest"})
+    consumer.subscribe([topic])
+    messages = consumer.consume(len(deliveries), timeout=30)
+    consumer.close()
+
+    assert sorted(m.value() or b"" for m in messages) == sorted(d.value for d in deliveries)
+    for message in messages:
+        headers = dict(message.headers() or [])
+        assert "sent_at" in headers
+        is_bad = b"bad_" in (headers.get("simulated_faults") or b"")
+        assert is_bad != is_valid(message.value() or b"")
+
+
+def is_valid(value: bytes) -> bool:
+    try:
+        event = json.loads(value)
+    except ValueError:
+        return False
+    return bool(VALIDATOR.is_valid(event))
 
 
 def test_a_typo_does_not_create_a_topic(admin: AdminClient) -> None:

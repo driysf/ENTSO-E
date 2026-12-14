@@ -50,13 +50,40 @@ make dbt-build                                     # the last 14 days
 make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything
 ```
 
+## Stream meter readings
+```bash
+make stream        # start Kafka and 1,000 simulated smart meters and PV inverters
+make stream-smoke  # write to and read from Kafka
+make stream-down   # stop them again, the rest keeps running
+```
+
+The panels follow the weather forecast of their zone, so load weather first. Events go to the topic `meter-readings`
+(`localhost:9094` from the host). What they look like is defined in the
+[data contract](quality/contracts/meter-reading.v1.schema.json). Some are late, duplicated or broken on purpose.
+
+To watch them:
+
+```bash
+docker exec eurogrid-kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic meter-readings
+```
+
+To simulate a past period with the weather that was observed, at 60 times the normal speed:
+
+```bash
+make replay START=2026-06-01 END=2026-06-02 SPEED=60
+```
+
+This stops the live simulator; `make stream` starts it again. Settings are in `.env`.
+
 ## Documentation
 - [Architecture](docs/architecture.md)
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
   [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md),
   [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md),
   [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md),
-  [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md)
+  [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md),
+  [meter simulator](docs/adr/0009-meter-simulator.md)
 
 ## Data sources
 - Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)

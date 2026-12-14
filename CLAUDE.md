@@ -65,6 +65,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make test`: run the unit tests
 - `make smoke`: run the integration smoke test against the running stack
 - `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
+- `make replay START=... END=... SPEED=...`: simulate a past period instead of now
 - `make stream-smoke`: run the Kafka integration tests
 - `make lint`: ruff + mypy
 - `make dbt-parse`: check the dbt project without running it (no stack needed)
@@ -108,7 +109,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 **Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
 
 ### Phase 2: streaming
-- [ ] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
+- [x] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
       late and out-of-order events, occasional bad records)
 - [ ] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
 - [ ] Data contracts on bronze; quality checks + alerting on stale/missing data

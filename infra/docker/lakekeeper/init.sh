@@ -4,19 +4,24 @@ set -eu
 
 api="$LAKEKEEPER_URL/management/v1"
 
+# Retries server errors: after Postgres restarts, Lakekeeper's first query can fail.
+get() {
+    curl --silent --show-error --fail --retry 5 --retry-delay 2 "$api/$1"
+}
+
 post() {
     curl --silent --show-error --fail-with-body --header 'Content-Type: application/json' \
         --data-binary @- "$api/$1"
     echo
 }
 
-if curl --silent --show-error --fail "$api/info" | grep -q '"bootstrapped":true'; then
+if get info | grep -q '"bootstrapped":true'; then
     echo "Lakekeeper is already bootstrapped"
 else
     echo '{"accept-terms-of-use": true}' | post bootstrap
 fi
 
-if curl --silent --show-error --fail "$api/warehouse" | grep -q '"name":"lakehouse"'; then
+if get warehouse | grep -q '"name":"lakehouse"'; then
     echo "Warehouse already exists"
     exit 0
 fi

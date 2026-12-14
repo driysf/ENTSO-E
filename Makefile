@@ -1,8 +1,8 @@
 COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
-STREAMING := kafka kafka-topics
+STREAMING := kafka kafka-topics simulator
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test smoke stream stream-smoke stream-down dbt-parse dbt-build up down clean logs
+.PHONY: help setup lint format test smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -48,11 +48,17 @@ logs: ## Follow the stack logs
 smoke: ## Write with PyIceberg and read with DuckDB through the running catalog
 	$(COMPOSE) run --rm --build smoke
 
-stream: up ## Start the local stack and Kafka
-	$(COMPOSE) up --detach --wait $(STREAMING)
+stream: up ## Start the local stack, Kafka and the meter simulator
+	$(COMPOSE) up --detach --build --wait $(STREAMING)
 
-stream-down: ## Stop Kafka, leave the rest running (data is kept)
+stream-down: ## Stop Kafka and the simulator, leave the rest running (data is kept)
 	$(COMPOSE) rm --stop --force $(STREAMING)
+
+SPEED ?= 60
+replay: ## Simulate a past period instead of now (START=2026-06-01 END=2026-06-02 SPEED=60, 0 = no limit)
+	$(COMPOSE) stop simulator
+	$(COMPOSE) run --rm --build -e SIM_MODE=replay -e SIM_REPLAY_START=$(START) -e SIM_REPLAY_END=$(END) \
+		-e SIM_REPLAY_SPEED=$(SPEED) simulator
 
 stream-smoke: ## Write to and read from the running Kafka
 	$(COMPOSE) run --rm --build smoke pytest -m streaming
