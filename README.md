@@ -5,7 +5,8 @@
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
 **Status:** Phases 1 and 2 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone
-and hour. Simulated smart meters publish to Kafka; nothing reads them yet. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
+and hour. Readings of simulated smart meters flow through Kafka
+and Spark into bronze. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -60,7 +61,7 @@ make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything
 
 ## Stream meter readings
 ```bash
-make stream        # start Kafka and 1,000 simulated smart meters and PV inverters
+make stream        # start Kafka, 1,000 simulated smart meters and PV inverters, and the Spark job
 make stream-smoke  # write to and read from Kafka
 make stream-down   # stop them again, the rest keeps running
 ```
@@ -69,7 +70,15 @@ The panels follow the weather forecast of their zone, so load weather first. Eve
 (`localhost:9094` from the host). What they look like is defined in the
 [data contract](quality/contracts/meter-reading.v1.schema.json). Some are late, duplicated or broken on purpose.
 
-To watch them:
+A Spark job writes them to Iceberg every minute:
+
+| Table in `bronze` | What |
+|---|---|
+| `meter_readings` | Valid readings, each once |
+| `meter_readings_quarantine` | Valid, but the event time is more than 5 minutes ahead of the arrival or 2 hours behind it |
+| `meter_readings_rejected` | Events that break the contract, with the reason. Also sent to the topic `meter-readings-dlq` |
+
+To watch the events:
 
 ```bash
 docker exec eurogrid-kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \

@@ -233,6 +233,35 @@ services:
       lakekeeper-init:
         condition: service_completed_successfully
 
+  bronze-stream:
+    image: eurogrid/spark:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/dagster/Dockerfile
+      target: spark
+    profiles: ["streaming"]
+    restart: unless-stopped
+    init: true # passes the stop signal on, and cleans up Spark's Python workers
+    stop_grace_period: 30s
+    mem_limit: 3g
+    environment:
+      ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
+      ICEBERG_WAREHOUSE: lakehouse
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPARK_CORES: 2
+      SPARK_MEMORY: 1g # for the JVM; Python workers and RocksDB come on top
+      # Optional settings from .env. Empty means the default.
+      TRIGGER_S: ${TRIGGER_S:-}
+      MAX_MINUTES_AHEAD: ${MAX_MINUTES_AHEAD:-}
+      MAX_MINUTES_BEHIND: ${MAX_MINUTES_BEHIND:-}
+    volumes:
+      - spark-checkpoints:/app/checkpoints
+    depends_on:
+      kafka-topics:
+        condition: service_completed_successfully
+      lakekeeper-init:
+        condition: service_completed_successfully
+
   smoke:
     profiles: ["test"]
     image: eurogrid/smoke:local
@@ -254,3 +283,4 @@ volumes:
   postgres-data:
   seaweedfs-data:
   simulator-state:
+  spark-checkpoints:

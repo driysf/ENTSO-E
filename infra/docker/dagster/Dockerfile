@@ -19,7 +19,32 @@ COPY streaming streaming
 COPY transform transform
 RUN uv sync --frozen --all-packages --no-dev
 
-FROM base AS test
+# Java and the jars that PySpark does not include. Their versions belong to the PySpark version.
+FROM base AS spark-base
+RUN apt-get update && apt-get install --yes --no-install-recommends openjdk-21-jre-headless \
+    && rm -rf /var/lib/apt/lists/* && mkdir /opt/spark-jars
+ADD --chmod=644 --checksum=sha256:3123c3798af642dd537230923548e013ef41cc28b6626e5225808cf5670a0f82 \
+    https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-spark-runtime-4.1_2.13/1.12.0/iceberg-spark-runtime-4.1_2.13-1.12.0.jar /opt/spark-jars/
+ADD --chmod=644 --checksum=sha256:dd7e49ffa4ac9b215bed846581991259e3aec9bb2fa08d6cec029c46cd66d957 \
+    https://repo1.maven.org/maven2/org/apache/iceberg/iceberg-aws-bundle/1.12.0/iceberg-aws-bundle-1.12.0.jar /opt/spark-jars/
+ADD --chmod=644 --checksum=sha256:94f9514f64b319aa31c3b2061bf2fb75700f82e14845fda71337a13696855710 \
+    https://repo1.maven.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.13/4.1.4/spark-sql-kafka-0-10_2.13-4.1.4.jar /opt/spark-jars/
+ADD --chmod=644 --checksum=sha256:b641257bf720279865206a9cd8d69691c8004bc18e653829c6e1aa1d748c6716 \
+    https://repo1.maven.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.13/4.1.4/spark-token-provider-kafka-0-10_2.13-4.1.4.jar /opt/spark-jars/
+ADD --chmod=644 --checksum=sha256:7568b998572d256f0b7bc0afdc1b7a2588b8b08415c62ce314c864a6851ae9d9 \
+    https://repo1.maven.org/maven2/org/apache/kafka/kafka-clients/3.9.1/kafka-clients-3.9.1.jar /opt/spark-jars/
+ADD --chmod=644 --checksum=sha256:5273c8bc8c0dca2211175c0d27efbd7228efae99689aac001a8e1ef8e872e9ef \
+    https://repo1.maven.org/maven2/org/apache/commons/commons-pool2/2.12.1/commons-pool2-2.12.1.jar /opt/spark-jars/
+ENV SPARK_JARS=/opt/spark-jars/*
+
+FROM spark-base AS spark
+COPY quality quality
+RUN useradd --create-home spark && install -d -o spark /app/checkpoints
+USER spark
+ENV CONTRACT_FILE=/app/quality/contracts/meter-reading.v1.schema.json CHECKPOINT_DIR=/app/checkpoints
+CMD ["python", "-m", "eurogrid_streaming.bronze"]
+
+FROM spark-base AS test
 RUN uv sync --frozen --all-packages && python -c "$INSTALL_DUCKDB_EXTENSIONS"
 COPY quality quality
 COPY tests tests

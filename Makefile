@@ -1,8 +1,8 @@
 COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
-STREAMING := kafka kafka-topics simulator
+STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
+.PHONY: help setup lint format test test-spark smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -21,7 +21,11 @@ format: ## Fix formatting and auto-fixable lint errors
 	uv run --all-packages ruff format .
 
 test: ## Run the unit tests
-	uv run --all-packages pytest -m "not integration and not streaming"
+	uv run --all-packages pytest -m "not integration and not streaming and not spark"
+
+test-spark: ## Run the tests that need Spark, in a container with Java
+	$(COMPOSE) build smoke
+	$(COMPOSE) run --rm --no-deps smoke pytest -m spark
 
 dbt-parse: ## Check the dbt project without running it (needs no stack)
 	uv run --all-packages dbt parse --warn-error --project-dir transform --profiles-dir transform

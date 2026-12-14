@@ -35,3 +35,5 @@ jobs:
         run: make dbt-parse
       - name: Unit tests
         run: make test
+      - name: Spark tests # the runner has Java
+        run: uv run --all-packages pytest -m spark

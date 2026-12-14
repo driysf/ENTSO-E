@@ -1,11 +1,13 @@
 [project]
 name = "eurogrid-streaming"
 version = "0.1.0"
-description = "Meter and PV-inverter simulator"
+description = "Meter simulator, and the Spark job that stores its events"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "confluent-kafka>=2.16",
     "eurogrid-ingestion",
+    "jsonschema-rs>=0.66", # checks events 20 times faster than jsonschema
+    "pyspark==4.1.4", # the newest that Iceberg supports; the jars in the Dockerfile must match
 ]
 
 [build-system]

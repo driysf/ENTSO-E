@@ -56,6 +56,24 @@ and tables.
 Its arrival time is the `sent_at` header, because the broker's time says nothing about a simulated past. Live data must
 not do this: there, `sent_at` comes from the device whose clock we are checking.
 
+## One application, four queries
+Each destination has its own query and checkpoint: three Iceberg tables and the dead-letter topic. Iceberg's streaming
+sink stores the number of the batch in the table, so a batch that is repeated after a crash is not written twice. One
+query with several destinations could not use it. The price is that Kafka is read four times.
+
+If one query fails, the whole application stops and Docker restarts it.
+
+- **Contract:** the JSON Schema file, checked with `jsonschema-rs`. It handled 175,000 events per second on one core,
+  against 8,000 with `jsonschema`, and gave the same answers. Two things a JSON Schema cannot express are checked in
+  code: dates that do not exist (31 February) and registers that do not fit in 64 bits.
+- **Dead letters** keep the bytes as they were sent, so they can be sent again after a fix. Headers hold the reason and the
+  source topic, partition and offset. Kafka keeps them for 30 days.
+- **`bronze.meter_readings_rejected`** holds the same events for counting reasons over time. Spark writes it directly
+  from the source instead of reading the dead-letter topic. That topic can contain an event twice after a crash; the
+  table cannot.
+- **Versions:** Spark 4.1.4, because Iceberg 1.12 has no release for Spark 4.2 or later. Spark runs inside one Python
+  process (`local[2]`). The official image has Python 3.10, so we install PySpark in our own.
+
 ## Topics
 
 | Topic | Partitions | Kept for |

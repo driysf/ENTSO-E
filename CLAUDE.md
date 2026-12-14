@@ -63,6 +63,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make setup`: install the workspace and the git hooks
 - `make up` / `make down`: start/stop the local stack (docker compose)
 - `make test`: run the unit tests
+- `make test-spark`: run the tests that need Spark, in a container with Java
 - `make smoke`: run the integration smoke test against the running stack
 - `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
 - `make replay START=... END=... SPEED=...`: simulate a past period, next to the live one

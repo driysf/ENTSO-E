@@ -56,12 +56,17 @@ flowchart LR
     silver[(silver weather)] --> sim[meter simulator]
     sim -- "readings" --> kafka[Kafka: meter-readings]
     sim -- "device list" --> devices[(reference.devices)]
+    kafka --> spark[Spark: bronze-stream]
+    spark -- "valid, each once" --> readings[(bronze.meter_readings)]
+    spark -- "impossible or old time" --> quarantine[(bronze.meter_readings_quarantine)]
+    spark -- "breaks the contract" --> rejected[(bronze.meter_readings_rejected)]
+    spark -- "breaks the contract" --> dlq[Kafka: meter-readings-dlq]
 ```
 
 The simulator produces readings of smart meters and PV inverters, including late, duplicated and broken ones. The
 format is a [JSON Schema file](../quality/contracts/meter-reading.v1.schema.json).
 
-Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simulator](adr/0009-meter-simulator.md).
+Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simulator](adr/0009-meter-simulator.md), [Spark streaming](adr/0010-spark-streaming.md).
 
 ## Services
 
@@ -79,3 +84,4 @@ Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simu
 | `kafka` | Event broker, one node in KRaft mode. Started by `make stream` |
 | `kafka-topics` | One-shot: creates the topics |
 | `simulator` | Smart meters and PV inverters. Started by `make stream` |
+| `bronze-stream` | Spark job from Kafka to Iceberg bronze. Started by `make stream` |
