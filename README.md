@@ -4,8 +4,8 @@
 
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
-**Status:** Phase 1 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone and
-hour. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
+**Status:** Phases 1 and 2 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone
+and hour. Simulated smart meters publish to Kafka; nothing reads them yet. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
