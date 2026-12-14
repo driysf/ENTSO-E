@@ -2,7 +2,8 @@
 
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
-**Status:** Phase 1 in progress. The local lakehouse stack runs, but no data is ingested yet.
+**Status:** Phase 1 in progress. The local lakehouse stack runs. The ENTSO-E client is written but
+**unverified**: it has only been tested on hand-written XML, and no data is ingested yet.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -27,9 +28,11 @@ make smoke   # write a table with PyIceberg, read it back with DuckDB
 `make down` stops the stack and keeps the data; `make clean` deletes it. Run `make` to list every command.
 
 To use your own passwords, edit `.env` before the first `make up`: they are stored in the data volumes, so
-changing them later requires `make clean`.
+changing them later requires `make clean`. After pulling changes, compare your `.env` with `.env.example` for new
+variables.
 
 ## Documentation
 - [Architecture](docs/architecture.md)
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
-  [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md)
+  [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md),
+  [ENTSO-E client](docs/adr/0004-entsoe-client.md)

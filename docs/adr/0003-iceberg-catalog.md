@@ -32,7 +32,7 @@ The cost is that the object store must support STS, and that a leaked credential
 With remote signing there would be nothing to leak.
 
 ## Consequences
-- Only Lakekeeper holds the storage key. It is stored encrypted in Postgres.
+- Only Lakekeeper holds the key to the Iceberg bucket. It is stored encrypted in Postgres.
 - `make smoke` writes a table with PyIceberg, checks that the credentials are temporary, and reads the table from
   DuckDB through the catalog.
 - The catalog gives every client the same S3 endpoint, `http://seaweedfs:8333`, which only resolves inside the

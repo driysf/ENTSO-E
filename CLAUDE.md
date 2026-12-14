@@ -93,6 +93,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - [x] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
 - [x] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
 - [ ] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
+      (written, but unverified until real responses are recorded; see ADR 0004)
 - [ ] Open-Meteo client (hourly weather for a few points per zone)
 - [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
 - [ ] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share

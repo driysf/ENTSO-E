@@ -19,10 +19,24 @@ flowchart LR
 
 The Dagster code location is still empty, so today only the smoke test follows steps 1 to 4.
 
+## ENTSO-E ingestion
+```mermaid
+flowchart LR
+    api[ENTSO-E API] -- "one zone, one UTC day" --> client[client]
+    client -- "XML, unmodified" --> raw[(raw bucket)]
+    raw --> parser[parser] --> rows[typed rows]
+    rows -. next step .-> bronze[(Iceberg bronze)]
+```
+
+Responses are stored before they are parsed, so bronze can be rebuilt without calling the API again
+([ADR 0004](adr/0004-entsoe-client.md)). The client is **unverified** until it has been tested on real responses.
+
+## Services
+
 | Service | Role |
 |---|---|
 | `postgres` | Two databases: `dagster` (runs, schedules) and `catalog` (Lakekeeper) |
-| `seaweedfs` | S3 storage and the STS endpoint that issues temporary credentials |
+| `seaweedfs` | S3 storage (buckets `lakehouse` for Iceberg and `raw` for API responses) and the STS endpoint that issues temporary credentials |
 | `lakekeeper-migrate` | One-shot: applies the catalog's database migrations |
 | `lakekeeper` | Iceberg REST catalog |
 | `lakekeeper-init` | One-shot: bootstraps the catalog and registers the `lakehouse` warehouse |
