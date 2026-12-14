@@ -1,0 +1,15 @@
+[project]
+name = "eurogrid-orchestration"
+version = "0.1.0"
+description = "Dagster definitions, schedules and sensors"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "dagster>=1.13",
+    "dagster-postgres>=0.29",
+    "dagster-webserver>=1.13",
+    "eurogrid-ingestion",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

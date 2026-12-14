@@ -1,0 +1,5 @@
+name: eurogrid
+version: "0.1.0"
+profile: eurogrid
+model-paths: ["models"]
+test-paths: ["tests"]

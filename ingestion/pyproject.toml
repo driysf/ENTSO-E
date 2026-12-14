@@ -1,0 +1,13 @@
+[project]
+name = "eurogrid-ingestion"
+version = "0.1.0"
+description = "Batch source clients and Iceberg bronze writers"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "pyarrow>=26",
+    "pyiceberg>=0.12",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
