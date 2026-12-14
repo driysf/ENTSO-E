@@ -29,7 +29,7 @@ def test_response_is_stored_unmodified_with_its_parameters(
     raw = replace(RAW, source=source, dataset=dataset)
     landing.save(raw)
 
-    name = f"{source}/{dataset}/IT_NORTH/2026-01-15/20260116T083000000000Z"
+    name = f"raw/{source}/{dataset}/IT_NORTH/2026-01-15/20260116T083000000000Z"
     assert (tmp_path / f"{name}{suffix}").read_bytes() == raw.body
     request = json.loads((tmp_path / f"{name}.request.json").read_text())
     assert request == {"params": {"documentType": "A65"}}

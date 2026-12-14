@@ -9,3 +9,13 @@ storage:
 
 telemetry:
   enabled: false
+
+# One run at a time per bronze table (each asset has its own pool).
+concurrency:
+  pools:
+    default_limit: 1
+    granularity: run
+
+# Show the ingestion package's own warnings in the run logs.
+python_logs:
+  managed_python_loggers: [eurogrid_ingestion]

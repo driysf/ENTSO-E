@@ -1,0 +1,48 @@
+# 0006: How bronze tables are written
+
+- Status: accepted
+- Date: 2026-12-14
+
+## Context
+Sources publish late, revise what they published, and sometimes answer with nothing. Any day must be safe to load
+again, without duplicates and without losing data.
+
+## Decisions
+**One table per dataset, partitioned by UTC day.** The Iceberg partition is the same day as the Dagster partition.
+Schemas are explicit and live in `eurogrid_ingestion/bronze.py`.
+
+**Replace, do not merge.** A run deletes and rewrites the (zone, UTC day) pairs it has new rows for, in one atomic
+Iceberg commit. Compared with an upsert, this also removes rows that a revision no longer contains, and needs no key
+comparison. Readers see the old day or the new one, never a mix.
+
+**No data never erases data.** A zone and day without rows, because the response was empty or not published yet, is
+left as it was. The run logs a warning and counts these cases in its metadata. The trade-off: if a source really
+withdraws a whole day, the old rows stay until someone deletes them.
+
+**Up to 31 days per run.** A backfill is split into runs of at most 31 days, and each run makes one commit. This
+gives far fewer snapshots and container start-ups than one run per day. If a request fails for good, the whole run
+fails and writes nothing to bronze, but the responses already fetched stay in the landing area.
+
+**One writer per table.** Concurrent Iceberg commits to a table conflict, so each asset has a Dagster pool with a
+limit of one run. Different tables load in parallel.
+
+**Rebuild from raw.** With the run option `rebuild_from_raw: true`, an asset parses the latest landed response of
+each day instead of calling the API. `ingested_at` is the time of the original fetch, so a rebuild with unchanged
+code gives identical rows.
+
+## Changing a schema
+The write fails if the table in the catalog differs from the code. To change a schema:
+
+1. Change the columns in `bronze.py`.
+2. Drop the table, or evolve it with PyIceberg to the same schema.
+3. If it was dropped, run the asset's full range with `rebuild_from_raw: true`.
+4. Record the change below.
+
+| Date | Table | Change |
+|---|---|---|
+| 2026-12-14 | all | Created |
+
+## Consequences
+- A successful run does not mean that every zone had data: check `zone_days_without_data`.
+- Days are small (hundreds of rows), so files are far below the size Iceberg likes. Compaction may be worth adding
+  when years of history are loaded.

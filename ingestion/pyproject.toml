@@ -7,7 +7,7 @@ dependencies = [
     "defusedxml>=0.7",
     "httpx>=0.28",
     "pyarrow>=26",
-    "pyiceberg>=0.12",
+    "pyiceberg[pyiceberg-core]>=0.12", # the extra provides partition transforms
     "tenacity>=9.1",
 ]
 

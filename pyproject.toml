@@ -9,6 +9,7 @@ dependencies = []
 dev = [
     "mypy>=2.4",
     "pre-commit>=4.7",
+    "pyiceberg[sql-sqlite]>=0.12", # throwaway catalog for the unit tests
     "pytest>=9.2",
     "ruff>=0.17",
 ]
@@ -45,4 +46,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --import-mode=importlib"
+filterwarnings = [
+    "ignore:Delete operation did not match any records:UserWarning", # first write of a day
+    "ignore:Parameter `backfill_policy`:dagster.BetaWarning",
+]
 markers = ["integration: needs the running docker compose stack"]

@@ -2,4 +2,7 @@
 
 from dagster import Definitions
 
-defs = Definitions()
+from eurogrid_orchestration.assets import ASSETS
+from eurogrid_orchestration.resources import RESOURCES
+
+defs = Definitions(assets=ASSETS, resources=RESOURCES)
