@@ -623,6 +623,7 @@ source = { virtual = "." }
 
 [package.dev-dependencies]
 dev = [
+    { name = "jsonschema" },
     { name = "mypy" },
     { name = "pre-commit" },
     { name = "pyiceberg", extra = ["sql-sqlite"] },
@@ -634,6 +635,7 @@ dev = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "jsonschema", specifier = ">=4.26" },
     { name = "mypy", specifier = ">=2.4" },
     { name = "pre-commit", specifier = ">=4.7" },
     { name = "pyiceberg", extras = ["sql-sqlite"], specifier = ">=0.12" },

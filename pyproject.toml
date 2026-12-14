@@ -7,6 +7,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+    "jsonschema>=4.26", # checks simulated events against the data contract
     "mypy>=2.4",
     "pre-commit>=4.7",
     "pyiceberg[sql-sqlite]>=0.12", # throwaway catalog for the unit tests
@@ -40,7 +41,7 @@ explicit_package_bases = true
 mypy_path = ["ingestion/src", "orchestration/src", "streaming/src"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "defusedxml.*"] # ship no type information
+module = ["pyarrow.*", "defusedxml.*", "jsonschema.*"] # ship no type information
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

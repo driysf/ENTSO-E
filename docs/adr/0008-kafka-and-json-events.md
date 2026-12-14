@@ -30,6 +30,13 @@ Events are JSON. What a valid event looks like, including units and signs, is de
 `quality/contracts/meter-reading.v1.schema.json`. The producer's tests check against it, and the Spark job will too.
 A breaking change means a new file with a new version, and events carry their `schema_version`.
 
+Two choices in the contract that are easy to get wrong:
+
+- **Meters have two registers**, `energy_import_wh` and `energy_export_wh`, like real bidirectional meters. Both only
+  increase. A single register would have to run backwards while a home exports.
+- **The sign of `power_w` is seen from the home's connection to the grid**: positive means import, negative means
+  export. Inverters report what they generate as a positive number, and never a negative one.
+
 **Why not Avro or Protobuf with a schema registry?** For real devices at scale they would be the better choice: events
 are smaller, and the registry can reject incompatible schema changes. Here the costs are higher than the gain:
 

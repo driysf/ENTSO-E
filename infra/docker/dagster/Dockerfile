@@ -21,6 +21,7 @@ RUN uv sync --frozen --all-packages --no-dev
 
 FROM base AS test
 RUN uv sync --frozen --all-packages && python -c "$INSTALL_DUCKDB_EXTENSIONS"
+COPY quality quality
 COPY tests tests
 
 FROM base AS dagster

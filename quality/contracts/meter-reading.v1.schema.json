@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/driysf/ENTSO-E/blob/main/quality/contracts/meter-reading.v1.schema.json",
+  "title": "Meter reading",
+  "description": "One reading of a smart meter or a PV inverter. The Kafka key is device_id. Duplicates share their event_id. What a schema cannot check: registers never decrease, unless the device was reset, and event_time is close to the time of sending.",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "description": "Version of this contract.",
+      "const": 1
+    },
+    "event_id": {
+      "description": "Identifies the reading. The same reading sent twice has the same ID.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$"
+    },
+    "device_id": {
+      "description": "Joins to the Iceberg table reference.devices.",
+      "type": "string",
+      "pattern": "^(meter|inverter)-[0-9a-f]{12}$"
+    },
+    "device_type": {
+      "description": "meter: between a home and the grid. inverter: between solar panels and the home.",
+      "enum": ["meter", "inverter"]
+    },
+    "zone": {
+      "description": "Italian bidding zone of the device.",
+      "enum": [
+        "IT_NORTH",
+        "IT_CENTRE_NORTH",
+        "IT_CENTRE_SOUTH",
+        "IT_SOUTH",
+        "IT_CALABRIA",
+        "IT_SICILY",
+        "IT_SARDINIA"
+      ]
+    },
+    "event_time": {
+      "description": "When the device took the reading, by its own clock. ISO 8601 in UTC with milliseconds, for example 2026-06-01T12:00:00.000Z.",
+      "type": "string",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$"
+    },
+    "power_w": {
+      "description": "Power at event_time, in watts (W). Meter: positive = import from the grid, negative = export to the grid. Inverter: generated power, never negative.",
+      "type": "number",
+      "minimum": -100000,
+      "maximum": 100000
+    },
+    "energy_import_wh": {
+      "description": "Meters only. Register of all energy ever taken from the grid, in watt-hours (Wh). Cumulative: it only increases, and starts again at 0 after a counter reset.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "energy_export_wh": {
+      "description": "Meters only. Register of all energy ever given to the grid, in watt-hours (Wh), as a positive number. Cumulative, like energy_import_wh.",
+      "type": "integer",
+      "minimum": 0
+    },
+    "energy_generated_wh": {
+      "description": "Inverters only. Register of all energy ever generated, in watt-hours (Wh). Cumulative, like energy_import_wh.",
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "required": [
+    "schema_version",
+    "event_id",
+    "device_id",
+    "device_type",
+    "zone",
+    "event_time",
+    "power_w"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": { "device_type": { "const": "inverter" } },
+    "required": ["device_type"]
+  },
+  "then": {
+    "properties": {
+      "device_id": { "pattern": "^inverter-" },
+      "power_w": { "minimum": 0 },
+      "energy_import_wh": false,
+      "energy_export_wh": false
+    },
+    "required": ["energy_generated_wh"]
+  },
+  "else": {
+    "properties": {
+      "device_id": { "pattern": "^meter-" },
+      "energy_generated_wh": false
+    },
+    "required": ["energy_import_wh", "energy_export_wh"]
+  }
+}
