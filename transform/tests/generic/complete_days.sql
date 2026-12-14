@@ -1,25 +1,26 @@
 {#
-  Every zone has 24 rows for every UTC day, from the first day in the table on.
+  Every zone has 24 rows for every UTC day between the first and the last day in bronze.
 
-  The most recent days are left out, counted back from the last day in the table: an hour needs
-  the next reading, so the last day always ends at 22:00. Days and zones without any row fail too.
+  The most recent days are left out, counted back from the last day in bronze: an hour needs the
+  next reading, so the last day always ends at 22:00. Days and zones without any row fail too.
+  Failures on old days usually mean that they were loaded late and need `full_rebuild: true`.
   `keys` are the columns that identify a series besides the zone.
 #}
-{% test complete_days(model, keys=[], skip_recent_days=2) %}
+{% test complete_days(model, bronze, keys=[], skip_recent_days=2) %}
 with days as (
     select unnest(generate_series(
         min(ts_utc)::date,
         max(ts_utc)::date - {{ skip_recent_days }},
         interval 1 day
     ))::date as day
-    from {{ model }}
+    from {{ bronze }}
 ),
 
 series as (
     select *
     from (select distinct zone from {{ ref("weather_points") }})
     {% for key in keys -%}
-    cross join (select distinct {{ key }} from {{ model }})
+    cross join (select distinct {{ key }} from {{ bronze }})
     {% endfor %}
 ),
 

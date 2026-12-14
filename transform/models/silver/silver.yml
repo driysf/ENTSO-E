@@ -12,7 +12,8 @@ models:
     data_tests:
       - unique_rows:
           arguments: { columns: [zone, ts_utc] }
-      - complete_days
+      - complete_days:
+          arguments: { bronze: "source('bronze', 'weather_observed')" }
     columns:
       - name: zone
         data_tests:
@@ -63,7 +64,7 @@ models:
       - unique_rows:
           arguments: { columns: [zone, lead_days, ts_utc] }
       - complete_days:
-          arguments: { keys: [lead_days] }
+          arguments: { bronze: "source('bronze', 'weather_forecast')", keys: [lead_days] }
     columns:
       - name: zone
         data_tests:

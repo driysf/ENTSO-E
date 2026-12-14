@@ -81,7 +81,8 @@ and run again. Nothing is lost, because silver can always be computed from bronz
 ## Tests
 - dbt unit tests cover the weighting, the hour shift, gaps and missing points.
 - Data tests check unique keys, nulls, plausible ranges, and **completeness**: 24 rows per zone and UTC day, from
-  the first to the last day in the table. The last 2 days are left out. Gaps fail, including missing days and zones.
+  the first to the last day in bronze. The last 2 days are left out. Gaps fail, including missing days and zones.
+  So do older days that were loaded after the first run, until you rebuild.
 - The completeness test looks for holes, not for old data: if ingestion stops, it keeps passing. Alerts on stale data
   are part of Phase 2.
 

@@ -134,6 +134,17 @@ def test_rebuild_recomputes_everything(dbt: Dbt, lakehouse: Path, option: list[s
     assert start == first_day + timedelta(days=1), "rows that bronze no longer has must go"
 
 
+def test_completeness_test_finds_old_days_that_were_loaded_late(dbt: Dbt, lakehouse: Path) -> None:
+    late = f"ts_utc < '{OLD_DAY}'"
+    query(lakehouse, f"create table late as from bronze.weather_observed where {late}")
+    query(lakehouse, f"delete from bronze.weather_observed where {late}")
+    assert dbt("build").success
+    query(lakehouse, "insert into bronze.weather_observed from late")
+
+    assert not dbt("build").success
+    assert dbt("build", "--vars", "full_rebuild: true").success
+
+
 @pytest.mark.parametrize(
     "lost",
     [
