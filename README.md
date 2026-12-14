@@ -35,4 +35,11 @@ variables.
 - [Architecture](docs/architecture.md)
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
   [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md),
-  [ENTSO-E client](docs/adr/0004-entsoe-client.md)
+  [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md)
+
+## Data sources
+- Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)
+- Weather: [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
+  free for non-commercial use
+- Location of the weather points: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and
+  the [WRI Global Power Plant Database](https://github.com/wri/global-power-plant-database) (CC BY 4.0)
