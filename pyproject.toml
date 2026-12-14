@@ -39,7 +39,7 @@ explicit_package_bases = true
 mypy_path = ["ingestion/src", "orchestration/src"]
 
 [[tool.mypy.overrides]]
-module = "pyarrow.*" # ships no type information
+module = ["pyarrow.*", "defusedxml.*"] # ship no type information
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

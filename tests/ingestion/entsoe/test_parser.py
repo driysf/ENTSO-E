@@ -1,0 +1,123 @@
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+
+import pytest
+from eurogrid_ingestion.entsoe.models import Direction, DocumentType, RawResponse
+from eurogrid_ingestion.entsoe.parser import (
+    EntsoeParseError,
+    parse_generation,
+    parse_load,
+    parse_prices,
+)
+from eurogrid_ingestion.entsoe.zones import Zone
+
+Xml = Callable[[str], bytes]
+MakeRaw = Callable[[DocumentType, bytes], RawResponse]
+
+PRICES = DocumentType.DAY_AHEAD_PRICES
+LOAD = DocumentType.ACTUAL_LOAD
+GENERATION = DocumentType.GENERATION_PER_TYPE
+
+
+def test_omitted_points_repeat_the_previous_value_and_are_flagged(
+    xml: Xml, make_raw: MakeRaw
+) -> None:
+    rows = parse_prices(make_raw(PRICES, xml("prices")))
+
+    assert [(row.price, row.is_filled) for row in rows[:4]] == [
+        (Decimal("100.50"), False),
+        (Decimal("100.50"), True),
+        (Decimal("-5"), False),
+        (Decimal("-5"), True),
+    ]
+
+
+def test_rows_outside_the_requested_utc_day_are_dropped(xml: Xml, make_raw: MakeRaw) -> None:
+    rows = parse_prices(make_raw(PRICES, xml("prices")))
+
+    # The market day starts at 23:00 UTC the day before, so 23 of its 24 hours remain.
+    first = datetime(2026, 1, 15, tzinfo=UTC)
+    assert [row.ts_utc for row in rows] == [first + timedelta(hours=hour) for hour in range(23)]
+
+
+def test_price_rows_carry_their_context(xml: Xml, make_raw: MakeRaw) -> None:
+    row = parse_prices(make_raw(PRICES, xml("prices")))[0]
+
+    assert (row.zone, row.currency, row.unit) == (Zone.IT_NORTH, "EUR", "MWH")
+    assert (row.auction_sequence, row.resolution_minutes) == (1, 60)
+    assert row.ingested_at == datetime(2026, 1, 16, 8, 30, tzinfo=UTC)
+
+
+def test_gaps_stay_gaps_when_the_curve_does_not_repeat(xml: Xml, make_raw: MakeRaw) -> None:
+    rows = parse_load(make_raw(LOAD, xml("load")))
+
+    assert [(row.ts_utc.minute, row.load_mw) for row in rows] == [
+        (0, Decimal(15000)),
+        (15, Decimal(15100)),
+        (45, Decimal(15300)),
+    ]
+    assert not any(row.is_filled for row in rows)
+
+
+def test_pumped_storage_consumption_is_not_counted_as_generation(
+    xml: Xml, make_raw: MakeRaw
+) -> None:
+    rows = parse_generation(make_raw(GENERATION, xml("generation")))
+
+    assert [(row.production_type, row.direction, row.quantity_mw) for row in rows] == [
+        ("B10", Direction.GENERATION, Decimal(200)),
+        ("B10", Direction.CONSUMPTION, Decimal(350)),
+    ]
+
+
+def test_no_data_gives_no_rows(xml: Xml, make_raw: MakeRaw) -> None:
+    assert parse_prices(make_raw(PRICES, xml("no_data"))) == []
+
+
+def test_other_rejections_are_errors(xml: Xml, make_raw: MakeRaw) -> None:
+    with pytest.raises(EntsoeParseError, match="exceeds allowed limit"):
+        parse_prices(make_raw(PRICES, xml("rejected")))
+
+
+def test_the_wrong_document_type_is_an_error(xml: Xml, make_raw: MakeRaw) -> None:
+    with pytest.raises(EntsoeParseError, match="expected a A65"):
+        parse_load(make_raw(PRICES, xml("prices")))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        (b"PT60M", b"P1D", "unsupported resolution"),
+        (b"<position>1</position>", b"<position>3</position>", "first point is missing"),
+        (b"<position>4</position>", b"<position>2</position>", "invalid or duplicate position"),
+        (b"<position>4</position>", b"<position>25</position>", "invalid or duplicate position"),
+        (b"100.50", b"NaN", "invalid number"),
+        (b"100.50", b"1,000.50", "invalid number"),
+        (b"<price.amount>100.50</price.amount>", b"", "missing price.amount"),
+        (b"2026-01-14T23:00Z", b"2026-01-14T23:00", "without a timezone"),
+        (b"2026-01-15T23:00Z", b"2026-01-15T23:30Z", "not a multiple"),
+        (b"</Publication_MarketDocument>", b"", "invalid XML"),
+        (b"TimeSeries>", b"Series>", "no TimeSeries"),
+    ],
+)
+def test_malformed_responses_fail_loudly(
+    xml: Xml, make_raw: MakeRaw, old: bytes, new: bytes, message: str
+) -> None:
+    body = xml("prices")
+    assert old in body
+
+    with pytest.raises(EntsoeParseError, match=message):
+        parse_prices(make_raw(PRICES, body.replace(old, new)))
+
+
+def test_a_unit_other_than_megawatts_is_an_error(xml: Xml, make_raw: MakeRaw) -> None:
+    with pytest.raises(EntsoeParseError, match="expected megawatts"):
+        parse_load(make_raw(LOAD, xml("load").replace(b"MAW", b"KWT")))
+
+
+def test_entity_expansion_is_refused(make_raw: MakeRaw) -> None:
+    bomb = b'<!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'
+
+    with pytest.raises(EntsoeParseError, match="invalid XML"):
+        parse_prices(make_raw(PRICES, bomb))

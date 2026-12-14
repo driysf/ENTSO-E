@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GL_MarketDocument xmlns="urn:iec62325.351:tc57wg16:451-6:generationloaddocument:3:0">
+  <type>A65</type>
+  <TimeSeries>
+    <mRID>1</mRID>
+    <outBiddingZone_Domain.mRID codingScheme="A01">10Y1001A1001A73I</outBiddingZone_Domain.mRID>
+    <quantity_Measure_Unit.name>MAW</quantity_Measure_Unit.name>
+    <curveType>A01</curveType>
+    <Period>
+      <timeInterval>
+        <start>2026-01-15T00:00Z</start>
+        <end>2026-01-15T01:00Z</end>
+      </timeInterval>
+      <resolution>PT15M</resolution>
+      <Point><position>1</position><quantity>15000</quantity></Point>
+      <Point><position>2</position><quantity>15100</quantity></Point>
+      <Point><position>4</position><quantity>15300</quantity></Point>
+    </Period>
+  </TimeSeries>
+</GL_MarketDocument>
