@@ -15,15 +15,15 @@ from eurogrid_ingestion.open_meteo.parser import (
 from eurogrid_ingestion.zones import Zone
 
 Recorded = Callable[[str], bytes]
-MakeRaw = Callable[[WeatherDataset, bytes, date], RawResponse]
+MakeRaw = Callable[[WeatherDataset, bytes, str], RawResponse]
 
 OBSERVED, FORECAST = WeatherDataset.OBSERVED, WeatherDataset.FORECAST
-DAY = date(2026, 12, 1)
-NOT_PUBLISHED_DAY = date(2026, 12, 12)
+DAY = "2026-12-01"
+NOT_PUBLISHED_DAY = "2026-12-12"
 
 
 def test_a_day_has_24_hours_for_each_requested_point(recorded: Recorded, make_raw: MakeRaw) -> None:
-    rows = parse_observed(make_raw(OBSERVED, recorded("observed"), DAY))
+    rows = parse_observed(make_raw(OBSERVED, recorded("observed"), DAY)).rows
 
     first = datetime(2026, 12, 1, tzinfo=UTC)
     assert [(row.latitude, row.longitude, row.ts_utc) for row in rows] == [
@@ -35,7 +35,7 @@ def test_a_day_has_24_hours_for_each_requested_point(recorded: Recorded, make_ra
 
 def test_values_land_in_the_right_fields(recorded: Recorded, make_raw: MakeRaw) -> None:
     body = recorded("observed")
-    noon = parse_observed(make_raw(OBSERVED, body, DAY))[12]
+    noon = parse_observed(make_raw(OBSERVED, body, DAY)).rows[12]
 
     hourly = json.loads(body)[0]["hourly"]
     assert noon.temperature_c == hourly["temperature_2m"][12]
@@ -47,7 +47,7 @@ def test_values_land_in_the_right_fields(recorded: Recorded, make_raw: MakeRaw) 
 
 def test_lead_times_are_kept_apart(recorded: Recorded, make_raw: MakeRaw) -> None:
     body = recorded("forecast")
-    rows = parse_forecast(make_raw(FORECAST, body, DAY))
+    rows = parse_forecast(make_raw(FORECAST, body, DAY)).rows
 
     hourly = json.loads(body)[0]["hourly"]
     assert len(rows) == 2 * 3 * 24
@@ -61,21 +61,33 @@ def test_days_not_published_yet_give_a_warning_and_no_rows(
 ) -> None:
     raw = make_raw(OBSERVED, recorded("observed_not_published"), NOT_PUBLISHED_DAY)
 
-    assert parse_observed(raw) == []
-    assert "weather_observed IT_SOUTH 2026-12-12: 72 hours without data" in caplog.text
+    parsed = parse_observed(raw)
+
+    assert parsed.rows == []
+    assert parsed.dropped_hours == {date(2026, 12, 12): 72}
+    assert "weather_observed IT_SOUTH: dropped hours" in caplog.text
+    assert "2026-12-12: 72" in caplog.text
 
 
-def test_only_complete_hours_give_rows(
-    recorded: Recorded, make_raw: MakeRaw, caplog: pytest.LogCaptureFixture
-) -> None:
+def test_a_range_can_end_with_days_not_published_yet(recorded: Recorded, make_raw: MakeRaw) -> None:
+    raw = make_raw(OBSERVED, recorded("observed_range"), "2026-12-07_2026-12-10")
+
+    parsed = parse_observed(raw)
+
+    assert {row.ts_utc.date() for row in parsed.rows} == {date(2026, 12, 7), date(2026, 12, 8)}
+    assert len(parsed.rows) == 2 * 72
+    assert parsed.dropped_hours == {date(2026, 12, 9): 72, date(2026, 12, 10): 72}
+
+
+def test_only_complete_hours_give_rows(recorded: Recorded, make_raw: MakeRaw) -> None:
     payload = json.loads(recorded("observed"))
     payload[0]["hourly"]["cloud_cover"][5] = None
 
-    rows = parse_observed(make_raw(OBSERVED, json.dumps(payload).encode(), DAY))
+    parsed = parse_observed(make_raw(OBSERVED, json.dumps(payload).encode(), DAY))
 
-    assert len(rows) == 3 * 24 - 1
-    assert rows[5].ts_utc.hour == 6
-    assert "1 hours without data" in caplog.text
+    assert len(parsed.rows) == 3 * 24 - 1
+    assert parsed.rows[5].ts_utc.hour == 6
+    assert parsed.dropped_hours == {date(2026, 12, 1): 1}
 
 
 def _drop_location(payload: list[dict[str, Any]]) -> None:
@@ -129,7 +141,7 @@ def test_malformed_responses_fail_loudly(
 def test_a_response_for_another_day_or_dataset_is_an_error(
     recorded: Recorded, make_raw: MakeRaw
 ) -> None:
-    with pytest.raises(OpenMeteoParseError, match="do not cover the requested day"):
+    with pytest.raises(OpenMeteoParseError, match="do not cover the requested days"):
         parse_observed(make_raw(OBSERVED, recorded("observed"), NOT_PUBLISHED_DAY))
     with pytest.raises(OpenMeteoParseError, match="expected a weather_forecast"):
         parse_forecast(make_raw(OBSERVED, recorded("observed"), DAY))

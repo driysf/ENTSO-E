@@ -1,16 +1,17 @@
 """Prove that ingestion can use the raw bucket, and only that bucket."""
 
 import os
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import pytest
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 from pyarrow import fs
 
 pytestmark = pytest.mark.integration
 
-DAY = date(1999, 1, 1)  # older than any real data
+DAY = DayRange.parse("1999-01-01")  # older than any real data
 
 
 @pytest.fixture
@@ -28,7 +29,7 @@ def test_raw_responses_round_trip(filesystem: fs.FileSystem) -> None:
         source="entsoe",
         dataset="A65",
         zone=Zone.IT_NORTH,
-        day=DAY,
+        days=DAY,
         params={"documentType": "A65"},
         fetched_at=datetime.now(UTC),
         body=b"<smoke/>",
@@ -36,9 +37,9 @@ def test_raw_responses_round_trip(filesystem: fs.FileSystem) -> None:
     landing = LandingArea.from_env()
     try:
         landing.save(raw)
-        assert landing.latest(raw.source, raw.dataset, raw.zone, DAY) == raw
+        assert landing.latest(raw.source, raw.dataset, raw.zone, DAY) == [(raw, set(DAY))]
     finally:
-        filesystem.delete_dir(f"raw/entsoe/A65/IT_NORTH/{DAY.isoformat()}")
+        filesystem.delete_dir(f"raw/entsoe/A65/IT_NORTH/{DAY}")
 
 
 def test_the_ingestion_key_cannot_touch_the_iceberg_bucket(filesystem: fs.FileSystem) -> None:

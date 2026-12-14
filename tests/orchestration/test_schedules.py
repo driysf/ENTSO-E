@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from dagster import DagsterInstance, DefaultScheduleStatus, RunRequest, build_schedule_context
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration.definitions import defs
@@ -42,17 +43,17 @@ def test_schedules_cover_their_trailing_window(name: str, start: str, end: str) 
 def test_a_scheduled_run_fetches_every_day_of_its_window(
     landing: LandingArea, catalog: Catalog
 ) -> None:
-    fetched = set()
+    fetched: set[date] = set()
 
     class SilentClient:
-        def fetch(self, dataset: str, zone: Zone, day: date) -> RawResponse:
-            fetched.add(day)
+        def fetch(self, dataset: str, zone: Zone, days: DayRange) -> RawResponse:
+            fetched.update(days)
             body = b"<Acknowledgement_MarketDocument><Reason><text>No matching data found</text>"
             return RawResponse(
                 source="entsoe",
                 dataset=dataset,
                 zone=zone,
-                day=day,
+                days=days,
                 params={},
                 fetched_at=TODAY,
                 body=body + b"</Reason></Acknowledgement_MarketDocument>",

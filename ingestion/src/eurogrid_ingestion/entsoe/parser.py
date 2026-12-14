@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from xml.etree.ElementTree import Element, ParseError
 
@@ -133,13 +133,11 @@ def _time_series(raw: RawResponse, expected: DocumentType) -> list[Element]:
 
 
 def _points(series: Element, raw: RawResponse, value_tag: str) -> Iterator[_Point]:
-    """Yield the points of the requested day; the API may return whole market days around it."""
-    day_start = datetime.combine(raw.day, time.min, tzinfo=UTC)
-    day_end = day_start + timedelta(days=1)
+    """Yield the points of the requested days; the API may return whole market days."""
     repeats = series.findtext("{*}curveType") == REPEATS_OMITTED_POINTS
     for period in series.findall("{*}Period"):
         for point in _expand_period(period, value_tag, repeats):
-            if day_start <= point.ts_utc < day_end:
+            if raw.days.start <= point.ts_utc < raw.days.end:
                 yield point
 
 

@@ -23,7 +23,8 @@ day can be fetched again on its own. The cost is more requests: 30 days for all 
     s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.xml            the response
     s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.request.json   the request parameters, without the token
 
-Files are never replaced, so every revision is kept. Bronze can be rebuilt from the latest file of each day,
+`<date>` is the UTC day. Sources that fetch several days at once use `<first>_<last>` instead
+([ADR 0005](0005-open-meteo.md)). Files are never replaced, so every revision is kept. Bronze can be rebuilt from the latest file of each day,
 including after a parser bug. The ingestion service has its own key, which only reaches the `raw` bucket.
 
 **Fill repeated values, and say so.** With curve type A03 the API omits a point that equals the previous one. The

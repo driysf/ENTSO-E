@@ -1,10 +1,11 @@
 """HTTP client for the ENTSO-E Transparency Platform."""
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime
 
 import httpx
 
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe import parser
 from eurogrid_ingestion.entsoe.models import SOURCE, DocumentType
 from eurogrid_ingestion.http import ApiError, HttpFetcher
@@ -15,7 +16,7 @@ API_URL = "https://web-api.tp.entsoe.eu/api"
 
 
 class EntsoeClient:
-    """Fetches one zone and UTC day per request, and lands the response unparsed."""
+    """Fetches one zone per request, and lands the response unparsed."""
 
     def __init__(
         self,
@@ -31,19 +32,19 @@ class EntsoeClient:
         self._http = http
         self._now = now
 
-    def fetch(self, document_type: DocumentType, zone: Zone, day: date) -> RawResponse:
-        """Fetch one day and store the response in the landing area."""
+    def fetch(self, document_type: DocumentType, zone: Zone, days: DayRange) -> RawResponse:
+        """Fetch the days and store the response in the landing area."""
         params = {
             **_dataset_params(document_type, zone),
-            "periodStart": f"{day:%Y%m%d}0000",
-            "periodEnd": f"{day + timedelta(days=1):%Y%m%d}0000",
+            "periodStart": f"{days.start:%Y%m%d%H%M}",
+            "periodEnd": f"{days.end:%Y%m%d%H%M}",
         }
         body = self._get(params)
         raw = RawResponse(
             source=SOURCE,
             dataset=document_type.value,
             zone=zone,
-            day=day,
+            days=days,
             params=params,
             fetched_at=self._now(),
             body=body,

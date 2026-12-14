@@ -1,8 +1,9 @@
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.open_meteo.locations import POINTS
 from eurogrid_ingestion.open_meteo.models import SOURCE, WeatherDataset
@@ -17,14 +18,14 @@ def recorded() -> Callable[[str], bytes]:
 
 
 @pytest.fixture
-def make_raw() -> Callable[[WeatherDataset, bytes, date], RawResponse]:
-    def make(dataset: WeatherDataset, body: bytes, day: date) -> RawResponse:
+def make_raw() -> Callable[[WeatherDataset, bytes, str], RawResponse]:
+    def make(dataset: WeatherDataset, body: bytes, days: str) -> RawResponse:
         points = POINTS[Zone.IT_SOUTH]
         return RawResponse(
             source=SOURCE,
             dataset=dataset.value,
             zone=Zone.IT_SOUTH,
-            day=day,
+            days=DayRange.parse(days),
             params={
                 "latitude": ",".join(str(point.latitude) for point in points),
                 "longitude": ",".join(str(point.longitude) for point in points),

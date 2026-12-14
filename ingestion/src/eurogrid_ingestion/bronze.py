@@ -5,7 +5,7 @@ Changing a schema here needs a migration: see ADR 0006.
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Protocol
@@ -39,6 +39,18 @@ class Row(Protocol):
     def zone(self) -> Zone: ...
     @property
     def ts_utc(self) -> datetime: ...
+
+
+@dataclass(frozen=True)
+class Parsed[RowT: Row]:
+    """The rows of a response, and how many had to be left out.
+
+    `dropped_hours` counts, per UTC day, the rows skipped because a variable was null. There is one
+    row per point, hour and lead time.
+    """
+
+    rows: list[RowT]
+    dropped_hours: Mapping[date, int] = field(default_factory=dict)
 
 
 class SchemaMismatchError(Exception):
@@ -157,7 +169,7 @@ def _covered_by(rows: Sequence[Row]) -> str:
 
 def _to_arrow(table: BronzeTable, rows: Sequence[Row]) -> pa.Table:
     schema = table.schema.as_arrow()
-    names = {field.name for field in fields(rows[0])}  # type: ignore[arg-type]
+    names = {column.name for column in fields(rows[0])}  # type: ignore[arg-type]
     if names != set(table.columns):
         raise SchemaMismatchError(f"{table.name} and {type(rows[0]).__name__} differ")
     columns = {name: [_cell(getattr(row, name)) for row in rows] for name in table.columns}

@@ -19,7 +19,7 @@ comparison. Readers see the old day or the new one, never a mix.
 left as it was. The run logs a warning and counts these cases in its metadata. The trade-off: if a source really
 withdraws a whole day, the old rows stay until someone deletes them.
 
-**Up to 31 days per run.** A backfill is split into runs of at most 31 days, and each run makes one commit. This
+**Up to 28 days per run.** A backfill is split into runs of at most 28 days, and each run makes one commit. This
 gives far fewer snapshots and container start-ups than one run per day. If a request fails for good, the whole run
 fails and writes nothing to bronze, but the responses already fetched stay in the landing area.
 
@@ -53,6 +53,8 @@ The write fails if the table in the catalog differs from the code. To change a s
 | 2026-12-14 | all | Created |
 
 ## Consequences
-- A successful run does not mean that every zone had data: check `zone_days_without_data`.
+- A successful run does not mean that all data was there. Its metadata says what was missing:
+  - `zone_days_without_data`: pairs of zone and day that gave no rows at all
+  - `dropped_hours`: rows skipped because a variable was null, including those of the days above
 - Days are small (hundreds of rows), so files are far below the size Iceberg likes. Compaction may be worth adding
   when years of history are loaded.

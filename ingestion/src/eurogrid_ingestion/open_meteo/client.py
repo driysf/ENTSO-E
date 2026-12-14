@@ -2,10 +2,11 @@
 
 import json
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import httpx
 
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.http import ApiError, HttpFetcher
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.open_meteo.locations import POINTS
@@ -16,9 +17,12 @@ from eurogrid_ingestion.zones import Zone
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 PREVIOUS_RUNS_URL = "https://previous-runs-api.open-meteo.com/v1/forecast"
 
+# Longer requests cost more than they save: four weeks count as three API calls (ADR 0005).
+MAX_DAYS_PER_REQUEST = 14
+
 
 class OpenMeteoClient:
-    """Fetches one zone (all its points) and UTC day per request, and lands it unparsed."""
+    """Fetches one zone (all its points) per request, and lands the response unparsed."""
 
     def __init__(
         self,
@@ -30,14 +34,14 @@ class OpenMeteoClient:
         self._http = http
         self._now = now
 
-    def fetch(self, dataset: WeatherDataset, zone: Zone, day: date) -> RawResponse:
-        """Fetch one day and store the response in the landing area."""
+    def fetch(self, dataset: WeatherDataset, zone: Zone, days: DayRange) -> RawResponse:
+        """Fetch the days and store the response in the landing area."""
         url, dataset_params = _dataset_request(dataset)
         params = {
             "latitude": ",".join(str(point.latitude) for point in POINTS[zone]),
             "longitude": ",".join(str(point.longitude) for point in POINTS[zone]),
-            "start_date": day.isoformat(),
-            "end_date": day.isoformat(),
+            "start_date": days.first.isoformat(),
+            "end_date": days.last.isoformat(),
             "timezone": "GMT",
             "wind_speed_unit": "ms",
             **dataset_params,
@@ -50,7 +54,7 @@ class OpenMeteoClient:
             source=SOURCE,
             dataset=dataset.value,
             zone=zone,
-            day=day,
+            days=days,
             params=params,
             fetched_at=self._now(),
             body=response.content,

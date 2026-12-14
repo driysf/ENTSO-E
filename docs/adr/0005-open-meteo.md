@@ -8,8 +8,22 @@ Weather drives renewable generation and, through it, prices. We need observed we
 as they were known at the time for the price model. [Open-Meteo](https://open-meteo.com/) offers both without a key.
 Its free tier is for non-commercial use, is limited to 10,000 calls per day, and requires attribution (CC BY 4.0).
 
-Like ENTSO-E, each request covers one zone and one UTC day, and is landed before it is parsed
-([ADR 0004](0004-entsoe-client.md)).
+Like ENTSO-E, each response is landed before it is parsed ([ADR 0004](0004-entsoe-client.md)).
+
+## Requests: one zone, up to 14 days
+Open-Meteo's limits (600 calls per minute, 5,000 per hour, 10,000 per day) do not count HTTP requests. A request costs
+one call per location for up to 14 days and 10 variables, and more beyond that: its
+[pricing page](https://open-meteo.com/en/pricing) counts four weeks as three calls. We assume that each of our three
+points counts as a location.
+
+| Days per request | Cost of 2025-01-01 to 2026-12-14, both datasets |
+|---|---|
+| 1 | about 30,000 calls: three days of quota |
+| **14** | **about 2,150 calls** |
+| 28 | about 3,200 calls |
+
+So we ask for 14 days at a time, and a run covers 28 days. Such a response is landed once, under
+`<zone>/<first day>_<last day>/`. A rebuild uses, for each day, the newest response that covers it.
 
 ## Observed weather: ERA5 only
 By default the archive fills recent hours from forecast models without saying so. On 2026-12-14 at 16:45 UTC it
@@ -18,7 +32,7 @@ same reanalysis.
 
 The cost is a delay: that day, ERA5 ended on 8 December. Unpublished hours come back as nulls. We treat them like an
 empty response: no rows are written and a warning is logged. An hour counts as available only if all its variables
-are present.
+are present. The run metadata counts the rows skipped this way as `dropped_hours`: one per point, hour and lead time.
 
 ## Forecasts: store leads 1 and 2, use only lead 2 for prices
 The previous-runs API returns each hour as it was predicted 1 or 2 days earlier (`lead_days`).
@@ -79,9 +93,13 @@ apart, because neighbouring cells have nearly the same weather.
 | Sardinia | 39.36 | 8.97 | Solar, 66 MW: Campidano plain |
 | Sardinia | 39.19 | 8.42 | Wind, 45 turbines: south-west |
 
+## Known gap: no weather for demand
+The points follow generation. There are no population-weighted city points, so temperature here is a weak proxy for
+heating and cooling demand in places such as Milan, Rome or Naples. This limits any load model, and a price model as
+far as demand moves prices. **To revisit in Phase 4**, when the forecast model shows whether it matters: the likely fix
+is a second set of points for the largest cities of each zone, weighted by population.
+
 ## Consequences
-- The points favour generation over demand. Temperature at these points is a weak proxy for load in cities such as
-  Milan or Rome; a load model would need its own points.
 - The plant data is uneven. Turbines are counted, not weighted by size. The solar database lists only a small part
   of today's capacity and no small rooftop systems. The points mark where plants cluster, not how much they produce.
 - Averaging points into a zone value is left to dbt, where weights can change without fetching anything again.

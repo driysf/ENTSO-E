@@ -7,6 +7,7 @@ Real responses recorded on 2026-12-14 for the three points of IT_SOUTH, with the
 |---|---|
 | `observed.json` | ERA5, 2026-12-01: complete |
 | `observed_not_published.json` | ERA5, 2026-12-12: every value is null, two days after the fact |
+| `observed_range.json` | ERA5, 2026-12-07 to 2026-12-10: the last two days are null |
 | `forecast.json` | Past forecasts for 2026-12-01, lead 1 and 2 |
 | `error.json` | HTTP 400 for an unknown variable |
 

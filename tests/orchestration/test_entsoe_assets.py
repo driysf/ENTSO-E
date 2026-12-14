@@ -1,6 +1,6 @@
 """The ENTSO-E assets on hand-written XML: proves the wiring, not the assumptions about the API."""
 
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from dagster import AssetsDefinition, DagsterInstance, materialize
 from eurogrid_ingestion.bronze import NAMESPACE
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration import assets
@@ -22,13 +23,13 @@ class NorthOnlyClient:
     def __init__(self, fixture: str) -> None:
         self.fixture = fixture
 
-    def fetch(self, dataset: str, zone: Zone, day: date) -> RawResponse:
+    def fetch(self, dataset: str, zone: Zone, days: DayRange) -> RawResponse:
         name = self.fixture if zone is Zone.IT_NORTH else "no_data"
         return RawResponse(
             source="entsoe",
             dataset=dataset,
             zone=zone,
-            day=day,
+            days=days,
             params={},
             fetched_at=datetime(2026, 1, 16, tzinfo=UTC),
             body=(FIXTURES / f"{name}.xml").read_bytes(),

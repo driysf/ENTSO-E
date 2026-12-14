@@ -1,8 +1,9 @@
 """Bronze assets: fetch (or re-read) raw responses, parse them, replace the days in Iceberg."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from datetime import date
 from enum import StrEnum
+from typing import Any
 
 from dagster import (
     AssetExecutionContext,
@@ -20,18 +21,21 @@ from eurogrid_ingestion.bronze import (
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
+    Parsed,
     Row,
     replace_days,
 )
+from eurogrid_ingestion.days import group_days
 from eurogrid_ingestion.entsoe import models as entsoe
 from eurogrid_ingestion.entsoe import parser as entsoe_parser
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.open_meteo import models as open_meteo
 from eurogrid_ingestion.open_meteo import parser as open_meteo_parser
+from eurogrid_ingestion.open_meteo.client import MAX_DAYS_PER_REQUEST
 from eurogrid_ingestion.zones import Zone
 
 FIRST_DAY = "2025-01-01"
-MAX_DAYS_PER_RUN = 31
+MAX_DAYS_PER_RUN = 28  # two full Open-Meteo requests per zone
 
 # Partitions are UTC days. The second definition adds today and tomorrow, for data about the future.
 PAST_DAYS = DailyPartitionsDefinition(start_date=FIRST_DAY, timezone="UTC")
@@ -49,7 +53,8 @@ def bronze_asset(
     *,
     source: str,
     dataset: StrEnum,
-    parse: Callable[[RawResponse], Sequence[Row]],
+    parse: Callable[[RawResponse], Parsed[Any]],
+    days_per_request: int = 1,
     partitions_def: DailyPartitionsDefinition,
     description: str,
     tags: Mapping[str, str] | None = None,
@@ -72,34 +77,46 @@ def bronze_asset(
         kinds={"python", "iceberg"},
     )
     def ingest(context: AssetExecutionContext, config: IngestConfig) -> MaterializeResult[None]:
-        def load(zone: Zone, day: date) -> RawResponse | None:
+        days = {date.fromisoformat(key) for key in context.partition_keys}
+
+        def load(zone: Zone) -> Iterator[tuple[RawResponse, set[date]]]:
+            """Yield responses, each with the days to use it for."""
             if config.rebuild_from_raw:
-                landed: RawResponse | None = context.resources.landing.latest(
-                    source, dataset.value, zone, day
-                )
-                return landed
-            fetched: RawResponse = getattr(context.resources, source).fetch(dataset, zone, day)
-            return fetched
+                yield from context.resources.landing.latest(source, dataset.value, zone, days)
+                return
+            client = getattr(context.resources, source)
+            for day_range in group_days(days, days_per_request):
+                yield client.fetch(dataset, zone, day_range), set(day_range)
 
         rows: list[Row] = []
-        without_data = []
-        for key in context.partition_keys:
-            for zone in Zone:
-                raw = load(zone, date.fromisoformat(key))
-                parsed = parse(raw) if raw else []
-                rows.extend(parsed)
-                if not parsed:
-                    without_data.append(f"{zone.name} {key}")
+        dropped_hours = 0
+        zone_days_without_data = 0
+        without_data: list[str] = []
+        for zone in Zone:
+            days_with_data: set[date] = set()
+            for raw, use_for in load(zone):
+                parsed = parse(raw)
+                kept = [row for row in parsed.rows if row.ts_utc.date() in use_for]
+                rows += kept
+                days_with_data.update(row.ts_utc.date() for row in kept)
+                dropped_hours += sum(parsed.dropped_hours.get(day, 0) for day in use_for)
+            missing = days - days_with_data
+            zone_days_without_data += len(missing)
+            without_data += [f"{zone.name} {gap}" for gap in group_days(missing, len(days))]
         replace_days(context.resources.catalog, table, rows)
 
         if without_data:
             context.log.warning(
                 "No data for %d zone-days, any existing rows were kept: %s",
-                len(without_data),
+                zone_days_without_data,
                 ", ".join(without_data),
             )
         return MaterializeResult(
-            metadata={"rows_written": len(rows), "zone_days_without_data": len(without_data)}
+            metadata={
+                "rows_written": len(rows),
+                "dropped_hours": dropped_hours,
+                "zone_days_without_data": zone_days_without_data,
+            }
         )
 
     return ingest
@@ -112,7 +129,7 @@ day_ahead_prices = bronze_asset(
     DAY_AHEAD_PRICES,
     source=entsoe.SOURCE,
     dataset=entsoe.DocumentType.DAY_AHEAD_PRICES,
-    parse=entsoe_parser.parse_prices,
+    parse=lambda raw: Parsed(entsoe_parser.parse_prices(raw)),
     partitions_def=DAYS_UP_TO_TOMORROW,
     description="UNVERIFIED. Day-ahead prices per zone. Published the day before delivery.",
     tags=UNVERIFIED,
@@ -122,7 +139,7 @@ actual_load = bronze_asset(
     ACTUAL_LOAD,
     source=entsoe.SOURCE,
     dataset=entsoe.DocumentType.ACTUAL_LOAD,
-    parse=entsoe_parser.parse_load,
+    parse=lambda raw: Parsed(entsoe_parser.parse_load(raw)),
     partitions_def=PAST_DAYS,
     description="UNVERIFIED. Actual total load per zone. ENTSO-E revises it after publication.",
     tags=UNVERIFIED,
@@ -132,7 +149,7 @@ generation_per_type = bronze_asset(
     GENERATION_PER_TYPE,
     source=entsoe.SOURCE,
     dataset=entsoe.DocumentType.GENERATION_PER_TYPE,
-    parse=entsoe_parser.parse_generation,
+    parse=lambda raw: Parsed(entsoe_parser.parse_generation(raw)),
     partitions_def=PAST_DAYS,
     description=(
         "UNVERIFIED. Actual generation and consumption per production type and zone. "
@@ -146,6 +163,7 @@ weather_observed = bronze_asset(
     source=open_meteo.SOURCE,
     dataset=open_meteo.WeatherDataset.OBSERVED,
     parse=open_meteo_parser.parse_observed,
+    days_per_request=MAX_DAYS_PER_REQUEST,
     partitions_def=PAST_DAYS,
     description="Hourly ERA5 weather at three points per zone. Published about six days late.",
 )
@@ -155,6 +173,7 @@ weather_forecast = bronze_asset(
     source=open_meteo.SOURCE,
     dataset=open_meteo.WeatherDataset.FORECAST,
     parse=open_meteo_parser.parse_forecast,
+    days_per_request=MAX_DAYS_PER_REQUEST,
     partitions_def=DAYS_UP_TO_TOMORROW,
     description=(
         "Hourly weather as predicted 1 and 2 days earlier. "

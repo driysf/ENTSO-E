@@ -1,14 +1,16 @@
 from collections import Counter
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from dagster import AssetsDefinition, DagsterInstance, ExecuteInProcessResult, materialize
-from eurogrid_ingestion.bronze import WEATHER_OBSERVED
+from eurogrid_ingestion.bronze import WEATHER_OBSERVED, Parsed
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.open_meteo.models import ObservedWeather, WeatherDataset
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration.assets import PAST_DAYS, bronze_asset
+from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
 from pyiceberg.catalog import Catalog
 
 DAY = "2026-01-15"
@@ -21,40 +23,44 @@ class FakeClient:
         self.landing = landing
         self.temperature = 1.0
         self.silent: set[Zone] = set()
-        self.calls = 0
+        self.calls: list[DayRange] = []
 
-    def fetch(self, dataset: WeatherDataset, zone: Zone, day: date) -> RawResponse:
-        self.calls += 1
+    def fetch(self, dataset: WeatherDataset, zone: Zone, days: DayRange) -> RawResponse:
+        self.calls.append(days)
         raw = RawResponse(
             source="open_meteo",
             dataset=dataset.value,
             zone=zone,
-            day=day,
+            days=days,
             params={},
-            fetched_at=datetime(2026, 2, 1, tzinfo=UTC) + timedelta(seconds=self.calls),
+            fetched_at=datetime(2026, 2, 1, tzinfo=UTC) + timedelta(seconds=len(self.calls)),
             body=b"" if zone in self.silent else str(self.temperature).encode(),
         )
         self.landing.save(raw)
         return raw
 
 
-def parse(raw: RawResponse) -> list[ObservedWeather]:
+def parse(raw: RawResponse) -> Parsed[ObservedWeather]:
+    """One row per day, or two dropped hours per day for a zone without data."""
     if not raw.body:
-        return []
-    return [
-        ObservedWeather(
-            zone=raw.zone,
-            latitude=1.0,
-            longitude=1.0,
-            ts_utc=datetime(raw.day.year, raw.day.month, raw.day.day, tzinfo=UTC),
-            temperature_c=float(raw.body),
-            wind_speed_10m_ms=0.0,
-            wind_speed_100m_ms=0.0,
-            shortwave_radiation_wm2=0.0,
-            cloud_cover_pct=0.0,
-            ingested_at=raw.fetched_at,
-        )
-    ]
+        return Parsed([], dict.fromkeys(raw.days, 2))
+    return Parsed(
+        [
+            ObservedWeather(
+                zone=raw.zone,
+                latitude=1.0,
+                longitude=1.0,
+                ts_utc=DayRange(day, day).start,
+                temperature_c=float(raw.body),
+                wind_speed_10m_ms=0.0,
+                wind_speed_100m_ms=0.0,
+                shortwave_radiation_wm2=0.0,
+                cloud_cover_pct=0.0,
+                ingested_at=raw.fetched_at,
+            )
+            for day in raw.days
+        ]
+    )
 
 
 @pytest.fixture
@@ -69,6 +75,7 @@ def weather() -> AssetsDefinition:
         source="open_meteo",
         dataset=WeatherDataset.OBSERVED,
         parse=parse,
+        days_per_request=14,
         partitions_def=PAST_DAYS,
         description="test",
     )
@@ -113,6 +120,7 @@ def test_a_zone_without_data_keeps_its_rows_and_is_reported(
     metadata = result.asset_materializations_for_node("bronze__weather_observed")[0].metadata
     assert metadata["rows_written"].value == len(Zone) - 1
     assert metadata["zone_days_without_data"].value == 1
+    assert metadata["dropped_hours"].value == 2
 
 
 def test_a_day_nobody_has_data_for_writes_nothing(
@@ -130,8 +138,24 @@ def test_rebuilding_uses_the_landed_responses_and_not_the_api(
 ) -> None:
     run(weather, catalog, client)
     catalog.drop_table(WEATHER_OBSERVED.identifier)
-    calls = client.calls
+    calls = len(client.calls)
     run(weather, catalog, client, rebuild_from_raw=True)
 
-    assert client.calls == calls
+    assert len(client.calls) == calls
     assert stored(catalog) == {1.0: len(Zone)}
+
+
+def test_a_run_over_many_days_uses_few_requests(
+    weather: AssetsDefinition, catalog: Catalog, client: FakeClient
+) -> None:
+    tags = {RANGE_START_TAG: "2026-01-01", RANGE_END_TAG: "2026-01-28"}
+    resources = {"catalog": catalog, "landing": client.landing, "open_meteo": client}
+    with DagsterInstance.ephemeral() as instance:
+        materialize([weather], instance=instance, resources=resources, tags=tags)
+
+    assert len(client.calls) == 2 * len(Zone)
+    assert {str(days) for days in client.calls} == {
+        "2026-01-01_2026-01-14",
+        "2026-01-15_2026-01-28",
+    }
+    assert stored(catalog) == {1.0: 28 * len(Zone)}

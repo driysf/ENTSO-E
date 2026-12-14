@@ -3,11 +3,13 @@
 import json
 import logging
 import math
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
+from eurogrid_ingestion.bronze import Parsed
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.open_meteo.models import (
     LEAD_DAYS,
@@ -46,51 +48,56 @@ def lead_suffix(lead_days: int) -> str:
     return f"_previous_day{lead_days}"
 
 
-def parse_observed(raw: RawResponse) -> list[ObservedWeather]:
+def parse_observed(raw: RawResponse) -> Parsed[ObservedWeather]:
     """Parse ERA5 weather. Hours that ERA5 has not published yet give no rows."""
     _require_dataset(raw, WeatherDataset.OBSERVED)
-    return [ObservedWeather(**fields) for fields in _hours(raw, suffix="")]
+    hours, dropped = _complete_hours(raw, suffix="")
+    return Parsed([ObservedWeather(**fields) for fields in hours], dropped)
 
 
-def parse_forecast(raw: RawResponse) -> list[ForecastWeather]:
+def parse_forecast(raw: RawResponse) -> Parsed[ForecastWeather]:
     """Parse past forecasts, one row per lead time. Missing hours give no rows."""
     _require_dataset(raw, WeatherDataset.FORECAST)
-    return [
-        ForecastWeather(**fields, lead_days=lead_days)
-        for lead_days in LEAD_DAYS
-        for fields in _hours(raw, lead_suffix(lead_days))
-    ]
+    rows: list[ForecastWeather] = []
+    all_dropped: Counter[date] = Counter()
+    for lead_days in LEAD_DAYS:
+        hours, dropped = _complete_hours(raw, lead_suffix(lead_days))
+        rows += [ForecastWeather(**fields, lead_days=lead_days) for fields in hours]
+        all_dropped += dropped
+    return Parsed(rows, all_dropped)
 
 
-def _hours(raw: RawResponse, suffix: str) -> Iterator[dict[str, Any]]:
-    """Yield the row fields of every complete hour, and warn about the incomplete ones."""
-    day_start = datetime.combine(raw.day, time.min, tzinfo=UTC)
-    hours = [day_start + timedelta(hours=hour) for hour in range(24)]
-    incomplete = 0
+def _complete_hours(raw: RawResponse, suffix: str) -> tuple[list[dict[str, Any]], Counter[date]]:
+    """Return the row fields of every complete hour, and count the incomplete ones per day."""
+    hours = [raw.days.start + timedelta(hours=hour) for hour in range(24 * len(raw.days))]
+    complete = []
+    dropped: Counter[date] = Counter()
     for latitude, longitude, location in _locations(raw):
         columns = _columns(location, hours, suffix)
         for index, ts_utc in enumerate(hours):
             values = {field: column[index] for field, column in columns.items()}
             if None in values.values():
-                incomplete += 1
+                dropped[ts_utc.date()] += 1
                 continue
-            yield {
-                "zone": raw.zone,
-                "latitude": latitude,
-                "longitude": longitude,
-                "ts_utc": ts_utc,
-                "ingested_at": raw.fetched_at,
-                **values,
-            }
-    if incomplete:
+            complete.append(
+                {
+                    "zone": raw.zone,
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "ts_utc": ts_utc,
+                    "ingested_at": raw.fetched_at,
+                    **values,
+                }
+            )
+    if dropped:
         logger.warning(
-            "%s%s %s %s: %d hours without data (not published yet?), skipped",
+            "%s%s %s: dropped hours with missing values (not published yet?): %s",
             raw.dataset,
             suffix,
             raw.zone.name,
-            raw.day,
-            incomplete,
+            ", ".join(f"{day}: {count}" for day, count in sorted(dropped.items())),
         )
+    return complete, dropped
 
 
 def _locations(raw: RawResponse) -> Iterator[tuple[float, float, dict[str, Any]]]:
@@ -114,7 +121,7 @@ def _columns(
         if location["utc_offset_seconds"] != 0:
             raise OpenMeteoParseError("timestamps are not in UTC")
         if hourly["time"] != [f"{hour:%Y-%m-%dT%H:%M}" for hour in hours]:
-            raise OpenMeteoParseError("the hours do not cover the requested day")
+            raise OpenMeteoParseError("the hours do not cover the requested days")
         columns = {}
         for variable in VARIABLES:
             name = variable.name + suffix

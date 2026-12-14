@@ -1,11 +1,12 @@
 import logging
 import traceback
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import httpx
 import pytest
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe.client import EntsoeClient
 from eurogrid_ingestion.entsoe.models import DocumentType
 from eurogrid_ingestion.http import MAX_ATTEMPTS, ApiError, HttpFetcher
@@ -18,7 +19,7 @@ Xml = Callable[[str], bytes]
 
 TOKEN = "not-a-real-token"  # noqa: S105
 ZONE = Zone.IT_NORTH
-DAY = date(2026, 1, 15)
+DAY = DayRange.parse("2026-01-15")
 FETCHED_AT = datetime(2026, 1, 16, 8, 30, tzinfo=UTC)
 LOAD = DocumentType.ACTUAL_LOAD
 
@@ -61,7 +62,7 @@ def test_the_response_is_landed_even_if_it_makes_no_sense(landing: LandingArea) 
     raw = client(api, landing).fetch(LOAD, ZONE, DAY)
 
     assert (raw.body, raw.fetched_at) == (b"<surprise/>", FETCHED_AT)
-    assert landing.latest("entsoe", "A65", ZONE, DAY) == raw
+    assert landing.latest("entsoe", "A65", ZONE, DAY) == [(raw, set(DAY))]
 
 
 @pytest.mark.parametrize("status", [200, 400])
@@ -82,7 +83,7 @@ def test_rejections_are_errors_and_are_not_landed(
     with pytest.raises(ApiError, match="exceeds allowed limit"):
         client(api, landing).fetch(LOAD, ZONE, DAY)
     assert len(api.requests) == 1
-    assert landing.latest("entsoe", "A65", ZONE, DAY) is None
+    assert landing.latest("entsoe", "A65", ZONE, DAY) == []
 
 
 @pytest.mark.parametrize(

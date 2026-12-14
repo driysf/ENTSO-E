@@ -1,8 +1,9 @@
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe.models import SOURCE, DocumentType
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.zones import Zone
@@ -24,7 +25,7 @@ def make_raw() -> MakeRaw:
             source=SOURCE,
             dataset=document_type.value,
             zone=Zone.IT_NORTH,
-            day=date(2026, 1, 15),
+            days=DayRange.parse("2026-01-15"),
             params={"documentType": document_type.value},
             fetched_at=datetime(2026, 1, 16, 8, 30, tzinfo=UTC),
             body=body,

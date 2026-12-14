@@ -1,8 +1,9 @@
 from collections.abc import Callable
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 import httpx
 import pytest
+from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.http import ApiError
 from eurogrid_ingestion.landing import LandingArea
 from eurogrid_ingestion.open_meteo.client import OpenMeteoClient
@@ -15,7 +16,7 @@ from tests.ingestion.fake_api import FakeApi
 Recorded = Callable[[str], bytes]
 
 ZONE = Zone.IT_SOUTH
-DAY = date(2026, 12, 1)
+DAY = DayRange.parse("2026-12-01")
 FETCHED_AT = datetime(2026, 12, 14, 17, tzinfo=UTC)
 
 
@@ -41,6 +42,16 @@ def test_observed_weather_asks_for_era5_only(landing: LandingArea) -> None:
     }
 
 
+def test_several_days_take_one_request(landing: LandingArea) -> None:
+    api = FakeApi(httpx.Response(200, content=b"[]"))
+    days = DayRange.parse("2026-12-01_2026-12-14")
+
+    assert client(api, landing).fetch(WeatherDataset.OBSERVED, ZONE, days).days == days
+    assert len(api.requests) == 1
+    assert api.requests[0].url.params["start_date"] == "2026-12-01"
+    assert api.requests[0].url.params["end_date"] == "2026-12-14"
+
+
 def test_forecasts_ask_for_both_lead_times(landing: LandingArea) -> None:
     api = FakeApi(httpx.Response(200, content=b"[]"))
     client(api, landing).fetch(WeatherDataset.FORECAST, ZONE, DAY)
@@ -59,10 +70,9 @@ def test_rows_can_be_rebuilt_from_the_landing_area(
     api = FakeApi(httpx.Response(200, content=recorded("observed")))
     raw = client(api, landing).fetch(WeatherDataset.OBSERVED, ZONE, DAY)
 
-    landed = landing.latest("open_meteo", "weather_observed", ZONE, DAY)
-    assert landed is not None
+    [(landed, _)] = landing.latest("open_meteo", "weather_observed", ZONE, DAY)
     assert parse_observed(landed) == parse_observed(raw)
-    assert parse_observed(landed)[0].ingested_at == FETCHED_AT
+    assert parse_observed(landed).rows[0].ingested_at == FETCHED_AT
 
 
 def test_errors_show_the_reason_and_are_not_landed(
@@ -72,4 +82,4 @@ def test_errors_show_the_reason_and_are_not_landed(
 
     with pytest.raises(ApiError, match=r"HTTP 400: .*nonsense"):
         client(api, landing).fetch(WeatherDataset.OBSERVED, ZONE, DAY)
-    assert landing.latest("open_meteo", "weather_observed", ZONE, DAY) is None
+    assert landing.latest("open_meteo", "weather_observed", ZONE, DAY) == []
