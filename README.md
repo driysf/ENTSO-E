@@ -39,12 +39,15 @@ by `make up`.
 Loading the same days again replaces them, so it is always safe. Daily schedules exist for every table but are off;
 switch them on under **Automation**.
 
-Then build and test the silver tables:
+Dagster builds and tests the silver tables by itself within a minute after their bronze tables change. A build
+covers the last 14 days. **After loading older days**, a test fails until you rebuild everything: materialize the
+assets in the `silver` group with `full_rebuild: true` in the run config, or run
 
 ```bash
-make dbt-build                                     # everything the first time, then the last 14 days
-make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything, after loading older days
+make dbt-build ARGS="--vars 'full_rebuild: true'"
 ```
+
+`make dbt-build` without options builds and tests the models by hand, for example after changing one.
 
 ## Documentation
 - [Architecture](docs/architecture.md)

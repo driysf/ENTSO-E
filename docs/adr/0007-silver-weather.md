@@ -56,6 +56,11 @@ make dbt-build ARGS="--vars 'full_rebuild: true'"
 A rebuild empties the table and fills it in the same transaction, so readers never see it empty. `--full-refresh`
 does the same. The tables are small (about 120,000 and 240,000 rows), so they are not partitioned.
 
+**Dagster builds a table when its bronze table has changed**, through `dagster-dbt`. It waits until no run or backfill
+is writing to the bronze table. This is on by default, unlike the schedules, because it calls no outside service.
+Missing bronze days do not block a build: ERA5 is late, so the newest days are always missing. A failed data test
+fails the run, but the new rows are already in the table by then.
+
 **dbt cannot rebuild tables the usual way here.** For a `table` model or a full refresh, dbt creates a new table and
 renames it. DuckDB cannot do that on an Iceberg REST catalog. What we tried on 2026-12-14, with duckdb 2.0.1:
 

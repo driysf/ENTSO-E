@@ -40,6 +40,8 @@ Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-me
 
 ## Transformations
 dbt reads bronze and writes silver. DuckDB does the computing, and the tables are Iceberg tables in the same catalog.
+In Dagster, every dbt model is an asset and every dbt test an asset check. A model is built when its bronze table has
+changed and no run or backfill is still writing to it.
 
 | Silver table | One row per |
 |---|---|
@@ -59,5 +61,5 @@ Details: [silver weather](adr/0007-silver-weather.md).
 | `lakekeeper-init` | One-shot: bootstraps the catalog and registers the `lakehouse` warehouse |
 | `dagster-code` | Loads the project's code, and is where runs execute |
 | `dagster-webserver`, `dagster-daemon` | UI, and schedules, sensors and backfills |
-| `dbt` | Runs dbt inside the stack's network, only started by `make dbt-build` |
+| `dbt` | Runs dbt inside the stack's network, only started by `make dbt-build`. Dagster runs dbt in its own containers |
 | `smoke` | Integration test, only started by `make smoke` |

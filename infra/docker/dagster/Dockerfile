@@ -27,4 +27,5 @@ ENV DAGSTER_HOME=/opt/dagster
 RUN useradd --create-home dagster && install -d -o dagster /opt/dagster && chown -R dagster transform
 COPY infra/docker/dagster/dagster.yaml infra/docker/dagster/workspace.yaml /opt/dagster/
 USER dagster
-RUN python -c "$INSTALL_DUCKDB_EXTENSIONS"
+# Dagster reads the dbt models from the manifest that `dbt parse` writes.
+RUN python -c "$INSTALL_DUCKDB_EXTENSIONS" && cd transform && dbt parse

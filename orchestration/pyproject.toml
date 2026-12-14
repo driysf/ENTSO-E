@@ -5,6 +5,7 @@ description = "Dagster definitions, schedules and sensors"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "dagster>=1.13",
+    "dagster-dbt>=0.29",
     "dagster-postgres>=0.29",
     "dagster-webserver>=1.13",
     "eurogrid-ingestion",
