@@ -1,0 +1,113 @@
+# CLAUDE.md — eurogrid-lakehouse
+
+## What this project is
+An open-source, portfolio-grade data platform for European electricity-market data.
+It combines:
+- **Batch data**: ENTSO-E Transparency Platform (load, generation per production type,
+  cross-border flows, day-ahead prices), with Italy as the primary bidding zones,
+  plus Open-Meteo weather (history + forecast).
+- **Streaming data**: a synthetic smart-meter / PV-inverter simulator publishing events to Kafka.
+- **Analytics + ML**: dbt models, a public dashboard, and a day-ahead price/load forecast.
+
+The goal is to demonstrate senior data-engineering practice: clean architecture,
+tests, data quality, IaC, CI/CD, and clear documentation of trade-offs.
+Code quality and readability matter more than feature count.
+
+## Target architecture
+```
+ENTSO-E API ─┐
+Open-Meteo ──┼─> Dagster assets (batch ingest) ──> Iceberg bronze (MinIO / S3)
+             │
+Meter sim ───┴─> Kafka (Redpanda) ──> Spark Structured Streaming ──> Iceberg bronze
+                                                                         │
+                                              dbt (silver → gold) <──────┘
+                                                     │
+                              DuckDB / ClickHouse serving ──> Dashboard
+                                                     │
+                                        MLflow forecast model (Dagster-scheduled)
+```
+
+## Stack (default choices; propose changes via an ADR, don't switch silently)
+- Python 3.12, managed with **uv**; lint/format with **ruff**; types checked with **mypy**; tests with **pytest**
+- Orchestration: **Dagster** (software-defined assets)
+- Streaming: **Redpanda** (Kafka API) + **Spark Structured Streaming**
+- Table format: **Apache Iceberg** on **MinIO** locally, **S3** in the cloud, with a REST catalog
+- Transformations: **dbt** (dbt-duckdb first; ClickHouse later if useful)
+- Data quality: dbt tests + data contracts on bronze schemas (Soda or Great Expectations, pick one in an ADR)
+- ML: scikit-learn/LightGBM + **MLflow**
+- Infra: **Docker Compose** for local, **Terraform** for AWS
+- CI/CD: **GitHub Actions**
+
+## Repo layout
+```
+ingestion/        # API clients + Dagster assets for batch sources
+streaming/        # meter simulator (producer) + Spark streaming jobs
+transform/        # dbt project
+quality/          # data contracts / checks
+ml/               # forecast training + inference
+orchestration/    # Dagster definitions, schedules, sensors
+infra/
+  docker/         # docker-compose + service configs
+  terraform/      # AWS modules
+docs/
+  adr/            # Architecture Decision Records (NNNN-title.md)
+  architecture.md
+tests/            # unit + integration tests mirroring the package layout
+```
+
+## Commands
+- `make up` / `make down`: start/stop the local stack (docker compose)
+- `make test`: run the unit tests
+- `make lint`: ruff + mypy
+- `make dbt-build`: dbt build (models + tests)
+Keep the Makefile up to date whenever a new routine command is introduced.
+
+## Rules for working in this repo
+- **Secrets**: the ENTSO-E token and any cloud credentials live only in `.env` (git-ignored).
+  Keep `.env.example` updated with placeholder values. Never hardcode or log secrets.
+- **Work in small steps**: one logical change per commit, with a conventional commit message
+  (`feat:`, `fix:`, `chore:`, `docs:`, `test:`).
+- **Plan first** for any multi-file change: outline the approach, then implement.
+- **Tests are required**: every API client, parser and transformation gets unit tests.
+  Mock HTTP calls in unit tests; use recorded fixtures (`tests/fixtures/`) of real API responses.
+- **Idempotency**: batch ingestion must be safely re-runnable for any date range
+  (partitioned by date, upsert/overwrite by partition, no duplicates).
+- **Timezones**: store all timestamps in UTC; convert to Europe/Rome only in gold/presentation models.
+- **Respect API limits**: retries with exponential backoff, request chunking by date range,
+  and a polite rate limit for ENTSO-E.
+- **Schemas are explicit**: define bronze schemas in code; schema changes need a migration note.
+- **Docs as you go**: when a significant design choice is made, add an ADR in `docs/adr/`.
+  Update the README "How to run" section whenever setup changes.
+- **Local-first**: everything must run with `make up` on a laptop, with no cloud account required.
+  The cloud deployment is optional and must be fully destroyable with `terraform destroy`.
+- Don't add a dependency without a short justification in the PR/commit message.
+
+## Phases and definition of done
+
+### Phase 1: batch lakehouse (local)
+- [ ] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
+- [ ] Docker Compose: MinIO + Iceberg REST catalog + Dagster
+- [ ] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
+- [ ] Open-Meteo client (hourly weather for a few points per zone)
+- [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
+- [ ] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share
+- [ ] dbt tests + README with an architecture diagram
+**Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
+
+### Phase 2: streaming
+- [ ] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
+      late and out-of-order events, occasional bad records)
+- [ ] Redpanda in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
+- [ ] Data contracts on bronze; quality checks + alerting on stale/missing data
+**Done when:** the stream runs continuously, bad records land in the DLQ, and throughput is measured and documented.
+
+### Phase 3: cloud + CI/CD
+- [ ] Terraform: S3, IAM, compute for Dagster/streaming (keep costs minimal; document the estimate)
+- [ ] GitHub Actions: lint, tests, dbt build on PRs; deploy on main
+**Done when:** a fresh AWS account can deploy and destroy the stack from the README instructions.
+
+### Phase 4: ML + presentation
+- [ ] Day-ahead price (or load) forecast, tracked in MLflow, retrained on a schedule by Dagster
+- [ ] Public dashboard (Grafana / Evidence / Streamlit; choose in an ADR)
+- [ ] `docs/architecture.md` + a "design decisions & trade-offs" section in the README
+**Done when:** the README tells the full story in 5 minutes of reading.
