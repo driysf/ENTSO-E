@@ -1,6 +1,31 @@
 eurogrid:
-  target: dev
+  target: "{{ env_var('DBT_TARGET', 'iceberg') }}"
   outputs:
-    dev:
+    # The real thing: DuckDB computes, Lakekeeper and S3 store. Runs inside the compose network.
+    iceberg:
       type: duckdb
-      path: "{{ env_var('DBT_DUCKDB_PATH', 'eurogrid.duckdb') }}"
+      path: ":memory:"
+      database: lakehouse
+      schema: silver
+      threads: 1
+      extensions: [iceberg]
+      settings: { TimeZone: UTC }
+      attach:
+        - path: "{{ env_var('ICEBERG_WAREHOUSE', 'lakehouse') }}"
+          alias: lakehouse
+          type: iceberg
+          options:
+            endpoint: "{{ env_var('ICEBERG_CATALOG_URI', 'http://lakekeeper:8181/catalog') }}"
+            authorization_type: none
+
+    # The same models on a local DuckDB file, so the unit tests need no stack.
+    local:
+      type: duckdb
+      path: ":memory:"
+      database: lakehouse
+      schema: silver
+      threads: 1
+      settings: { TimeZone: UTC }
+      attach:
+        - path: "{{ env_var('DBT_LOCAL_LAKEHOUSE', 'lakehouse.duckdb') }}"
+          alias: lakehouse

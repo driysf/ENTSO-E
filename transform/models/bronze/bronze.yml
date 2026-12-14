@@ -1,0 +1,12 @@
+version: 2
+
+sources:
+  - name: bronze
+    description: Iceberg tables written by the Dagster bronze assets.
+    database: lakehouse
+    schema: bronze
+    tables:
+      - name: weather_observed
+        description: Hourly ERA5 weather at three points per zone.
+      - name: weather_forecast
+        description: Hourly weather at three points per zone, as predicted 1 and 2 days earlier.

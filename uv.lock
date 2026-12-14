@@ -626,8 +626,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dbt-duckdb", specifier = ">=1.11" },
-    { name = "duckdb", specifier = ">=1.5" },
+    { name = "dbt-duckdb", specifier = "==1.11.1" },
+    { name = "duckdb", specifier = "==2.0.1" },
 ]
 
 [[package]]

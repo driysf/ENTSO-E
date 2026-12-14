@@ -22,8 +22,9 @@ format: ## Fix formatting and auto-fixable lint errors
 test: ## Run the unit tests
 	uv run --all-packages pytest -m "not integration"
 
-dbt-build: ## Build the dbt models and run their tests
-	uv run --all-packages dbt build --project-dir transform --profiles-dir transform
+dbt-build: ## Build and test the dbt models on the running stack (ARGS="--vars ..." for options)
+	$(COMPOSE) build dagster-code
+	$(COMPOSE) run --rm dbt build $(ARGS)
 
 .env:
 	cp .env.example .env

@@ -1,0 +1,22 @@
+zone,latitude,longitude,wind_weight,solar_weight,description
+IT_NORTH,44.98,11.61,0,1,"Lower Po valley, Veneto"
+IT_NORTH,44.85,8.80,0,1,Southern Piedmont
+IT_NORTH,44.36,8.41,1,0,Ligurian Apennines
+IT_CENTRE_NORTH,43.46,10.61,1,0,"Hills south of Pisa, Tuscany"
+IT_CENTRE_NORTH,44.16,11.40,1,0,"Apennines north of Florence, Tuscany"
+IT_CENTRE_NORTH,43.31,13.35,0,1,Marche
+IT_CENTRE_SOUTH,41.32,15.00,1,0,Northern Campania
+IT_CENTRE_SOUTH,41.90,14.43,1,0,Southern Abruzzo
+IT_CENTRE_SOUTH,42.40,11.59,0,1,Northern Lazio
+IT_SOUTH,41.40,15.47,1,1,"Foggia plain, Puglia"
+IT_SOUTH,40.61,15.91,1,0,Basilicata
+IT_SOUTH,40.53,17.91,0,1,"Salento, Puglia"
+IT_CALABRIA,38.84,16.44,1,1,Central Calabria
+IT_CALABRIA,39.00,17.05,1,0,Ionian coast
+IT_CALABRIA,39.63,16.31,1,1,Northern Calabria
+IT_SICILY,37.85,13.50,1,1,Inland from Palermo
+IT_SICILY,37.99,15.03,1,0,North-east
+IT_SICILY,37.00,14.52,0,1,South-east
+IT_SARDINIA,40.85,8.93,1,0,North
+IT_SARDINIA,39.36,8.97,0,1,Campidano plain
+IT_SARDINIA,39.19,8.42,1,0,South-west

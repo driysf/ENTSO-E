@@ -2,4 +2,12 @@ name: eurogrid
 version: "0.1.0"
 profile: eurogrid
 model-paths: ["models"]
+macro-paths: ["macros"]
 test-paths: ["tests"]
+
+flags:
+  send_anonymous_usage_stats: false
+
+vars:
+  # The file that ingestion uses, so coordinates and weights have a single source.
+  weather_points_csv: "{{ env_var('WEATHER_POINTS_CSV', '../ingestion/src/eurogrid_ingestion/open_meteo/weather_points.csv') }}"

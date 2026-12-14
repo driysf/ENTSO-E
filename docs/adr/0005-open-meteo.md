@@ -93,6 +93,9 @@ apart, because neighbouring cells have nearly the same weather.
 | Sardinia | 39.36 | 8.97 | Solar, 66 MW: Campidano plain |
 | Sardinia | 39.19 | 8.42 | Wind, 45 turbines: south-west |
 
+The coordinates and technologies live in one file, `weather_points.csv` next to the Open-Meteo client. Ingestion
+and dbt both read it, so they cannot disagree.
+
 ## Known gap: no weather for demand
 The points follow generation. There are no population-weighted city points, so temperature here is a weak proxy for
 heating and cooling demand in places such as Milan, Rome or Naples. This limits any load model, and a price model as
@@ -102,5 +105,6 @@ is a second set of points for the largest cities of each zone, weighted by popul
 ## Consequences
 - The plant data is uneven. Turbines are counted, not weighted by size. The solar database lists only a small part
   of today's capacity and no small rooftop systems. The points mark where plants cluster, not how much they produce.
-- Averaging points into a zone value is left to dbt, where weights can change without fetching anything again.
+- Averaging points into a zone value is left to dbt (ADR 0007), where weights can change without fetching anything
+  again.
 - Rows carry their coordinates, so moving a point later does not change the meaning of old rows.

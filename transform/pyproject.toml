@@ -4,8 +4,9 @@ version = "0.1.0"
 description = "dbt project (silver and gold models)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "dbt-duckdb>=1.11",
-    "duckdb>=1.5",
+    # Pinned: what dbt can do on an Iceberg catalog depends on both versions (ADR 0007).
+    "dbt-duckdb==1.11.1",
+    "duckdb==2.0.1",
 ]
 
 [tool.uv]
