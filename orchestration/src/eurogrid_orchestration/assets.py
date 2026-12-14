@@ -1,6 +1,6 @@
 """Bronze assets: fetch (or re-read) raw responses, parse them, replace the days in Iceberg."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from enum import StrEnum
 
@@ -14,12 +14,17 @@ from dagster import (
     asset,
 )
 from eurogrid_ingestion.bronze import (
+    ACTUAL_LOAD,
+    DAY_AHEAD_PRICES,
+    GENERATION_PER_TYPE,
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
     Row,
     replace_days,
 )
+from eurogrid_ingestion.entsoe import models as entsoe
+from eurogrid_ingestion.entsoe import parser as entsoe_parser
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.open_meteo import models as open_meteo
 from eurogrid_ingestion.open_meteo import parser as open_meteo_parser
@@ -47,6 +52,7 @@ def bronze_asset(
     parse: Callable[[RawResponse], Sequence[Row]],
     partitions_def: DailyPartitionsDefinition,
     description: str,
+    tags: Mapping[str, str] | None = None,
 ) -> AssetsDefinition:
     """Build the asset that keeps one bronze table up to date.
 
@@ -58,6 +64,7 @@ def bronze_asset(
         key_prefix="bronze",
         group_name=source,
         description=description,
+        tags=tags,
         partitions_def=partitions_def,
         backfill_policy=BackfillPolicy.multi_run(MAX_DAYS_PER_RUN),
         pool=f"bronze_{table.name}",  # one writer per table: concurrent Iceberg commits conflict
@@ -98,6 +105,42 @@ def bronze_asset(
     return ingest
 
 
+# Tested on hand-written XML only, until real responses are recorded (ADR 0004).
+UNVERIFIED = {"status": "unverified"}
+
+day_ahead_prices = bronze_asset(
+    DAY_AHEAD_PRICES,
+    source=entsoe.SOURCE,
+    dataset=entsoe.DocumentType.DAY_AHEAD_PRICES,
+    parse=entsoe_parser.parse_prices,
+    partitions_def=DAYS_UP_TO_TOMORROW,
+    description="UNVERIFIED. Day-ahead prices per zone. Published the day before delivery.",
+    tags=UNVERIFIED,
+)
+
+actual_load = bronze_asset(
+    ACTUAL_LOAD,
+    source=entsoe.SOURCE,
+    dataset=entsoe.DocumentType.ACTUAL_LOAD,
+    parse=entsoe_parser.parse_load,
+    partitions_def=PAST_DAYS,
+    description="UNVERIFIED. Actual total load per zone. ENTSO-E revises it after publication.",
+    tags=UNVERIFIED,
+)
+
+generation_per_type = bronze_asset(
+    GENERATION_PER_TYPE,
+    source=entsoe.SOURCE,
+    dataset=entsoe.DocumentType.GENERATION_PER_TYPE,
+    parse=entsoe_parser.parse_generation,
+    partitions_def=PAST_DAYS,
+    description=(
+        "UNVERIFIED. Actual generation and consumption per production type and zone. "
+        "ENTSO-E revises it after publication."
+    ),
+    tags=UNVERIFIED,
+)
+
 weather_observed = bronze_asset(
     WEATHER_OBSERVED,
     source=open_meteo.SOURCE,
@@ -119,4 +162,10 @@ weather_forecast = bronze_asset(
     ),
 )
 
-ASSETS = [weather_observed, weather_forecast]
+ASSETS = [
+    day_ahead_prices,
+    actual_load,
+    generation_per_type,
+    weather_observed,
+    weather_forecast,
+]

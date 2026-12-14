@@ -17,19 +17,26 @@ flowchart LR
     dagster --> pg
 ```
 
-The Dagster code location is still empty, so today only the smoke test follows steps 1 to 4.
-
-## ENTSO-E ingestion
+## Batch ingestion
 ```mermaid
 flowchart LR
-    api[ENTSO-E API] -- "one zone, one UTC day" --> client[client]
-    client -- "XML, unmodified" --> raw[(raw bucket)]
-    raw --> parser[parser] --> rows[typed rows]
-    rows -. next step .-> bronze[(Iceberg bronze)]
+    entsoe[ENTSO-E API] --> client
+    meteo[Open-Meteo API] --> client[clients]
+    client -- "responses, unmodified" --> raw[(raw bucket)]
+    raw --> parser[parsers] -- "typed rows" --> bronze[(Iceberg bronze)]
 ```
 
-Responses are stored before they are parsed, so bronze can be rebuilt without calling the API again
-([ADR 0004](adr/0004-entsoe-client.md)). The client is **unverified** until it has been tested on real responses.
+Each Dagster asset maintains one bronze table. For every zone and UTC day it stores the response, parses it, and
+replaces that zone and day in Iceberg. With `rebuild_from_raw` it skips the API and starts from the stored responses.
+
+| Bronze table | Source | Status |
+|---|---|---|
+| `weather_observed` | Open-Meteo, ERA5 | Verified with a real 30-day backfill |
+| `weather_forecast` | Open-Meteo, previous runs | Verified with a real 30-day backfill |
+| `day_ahead_prices`, `actual_load`, `generation_per_type` | ENTSO-E | **Unverified** until tested on real responses |
+
+Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-meteo.md),
+[bronze writes](adr/0006-bronze-writes.md).
 
 ## Services
 

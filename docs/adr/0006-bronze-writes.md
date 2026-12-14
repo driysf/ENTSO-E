@@ -26,6 +26,16 @@ fails and writes nothing to bronze, but the responses already fetched stay in th
 **One writer per table.** Concurrent Iceberg commits to a table conflict, so each asset has a Dagster pool with a
 limit of one run. Different tables load in parallel.
 
+**Every schedule fetches a trailing window again**, in a single run. All schedules are off by default.
+
+| Table | Every day at (UTC) | Days fetched, relative to today | Why |
+|---|---|---|---|
+| `day_ahead_prices` | 14:00 | -7 to +1 | Tomorrow's prices are out; corrections |
+| `actual_load` | 06:00 | -7 to -1 | Revisions |
+| `generation_per_type` | 06:15 | -7 to -1 | Revisions |
+| `weather_observed` | 06:30 | -10 to -1 | ERA5 is published about six days late |
+| `weather_forecast` | 06:45 | -2 to +1 | Lead 1 is only final once the day is over |
+
 **Rebuild from raw.** With the run option `rebuild_from_raw: true`, an asset parses the latest landed response of
 each day instead of calling the API. `ingested_at` is the time of the original fetch, so a rebuild with unchanged
 code gives identical rows.

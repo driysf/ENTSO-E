@@ -2,8 +2,8 @@
 
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
-**Status:** Phase 1 in progress. The local lakehouse stack runs. The ENTSO-E client is written but
-**unverified**: it has only been tested on hand-written XML, and no data is ingested yet.
+**Status:** Phase 1 in progress. Weather data is loaded into bronze Iceberg tables. The ENTSO-E
+client and assets are written but **unverified**: they have only been tested on hand-written XML.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -30,6 +30,14 @@ make smoke   # write a table with PyIceberg, read it back with DuckDB
 To use your own passwords, edit `.env` before the first `make up`: they are stored in the data volumes, so
 changing them later requires `make clean`. After pulling changes, compare your `.env` with `.env.example` for new
 variables.
+
+## Load data
+In the [Dagster UI](http://localhost:3000), open an asset in the `bronze` group, choose **Materialize**, and select a
+range of days. Weather needs no account. The ENTSO-E assets need a token in `.env` as `ENTSOE_API_TOKEN`, followed
+by `make up`.
+
+Loading the same days again replaces them, so it is always safe. Daily schedules exist for every table but are off;
+switch them on under **Automation**.
 
 ## Documentation
 - [Architecture](docs/architecture.md)

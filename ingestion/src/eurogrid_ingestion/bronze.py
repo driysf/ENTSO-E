@@ -17,6 +17,8 @@ from pyiceberg.schema import Schema
 from pyiceberg.table import Table
 from pyiceberg.transforms import DayTransform
 from pyiceberg.types import (
+    BooleanType,
+    DecimalType,
     DoubleType,
     IntegerType,
     NestedField,
@@ -86,6 +88,35 @@ _WEATHER_COLUMNS: dict[str, PrimitiveType] = {
     "ingested_at": TimestamptzType(),
 }
 
+_ENTSOE_COLUMNS: dict[str, PrimitiveType] = {
+    "zone": StringType(),
+    "ts_utc": TimestamptzType(),
+    "resolution_minutes": IntegerType(),
+    "is_filled": BooleanType(),
+    "ingested_at": TimestamptzType(),
+}
+
+DAY_AHEAD_PRICES = BronzeTable(
+    "day_ahead_prices",
+    {
+        **_ENTSOE_COLUMNS,
+        "price": DecimalType(18, 5),
+        "currency": StringType(),
+        "unit": StringType(),
+        "auction_sequence": IntegerType(),
+    },
+    optional=frozenset({"auction_sequence"}),
+)
+ACTUAL_LOAD = BronzeTable("actual_load", {**_ENTSOE_COLUMNS, "load_mw": DecimalType(18, 5)})
+GENERATION_PER_TYPE = BronzeTable(
+    "generation_per_type",
+    {
+        **_ENTSOE_COLUMNS,
+        "production_type": StringType(),
+        "direction": StringType(),
+        "quantity_mw": DecimalType(18, 5),
+    },
+)
 WEATHER_OBSERVED = BronzeTable("weather_observed", _WEATHER_COLUMNS)
 WEATHER_FORECAST = BronzeTable("weather_forecast", {**_WEATHER_COLUMNS, "lead_days": IntegerType()})
 

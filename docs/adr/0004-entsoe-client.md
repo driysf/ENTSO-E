@@ -38,8 +38,8 @@ because the response has already been landed. "No matching data" is a normal, em
 and errors never include the URL.
 
 ## Revisions
-The Dagster assets (next step) will fetch a trailing 7-day window again on every run and overwrite those bronze
-partitions. Revisions made after 7 days are only picked up by a manual backfill.
+The daily schedules fetch a trailing 7-day window again and replace those days in bronze
+([ADR 0006](0006-bronze-writes.md)). Revisions made after 7 days are only picked up by a manual backfill.
 
 ## Unverified
 The client was built without an API token, against XML written by hand. Before it counts as done, record real
