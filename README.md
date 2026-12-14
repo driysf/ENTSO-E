@@ -27,6 +27,14 @@ make smoke   # write a table with PyIceberg, read it back with DuckDB
 | Lakekeeper | http://localhost:8181 |
 | S3 endpoint | http://localhost:8333 |
 
+**Optional: table previews in Lakekeeper.** They run in your browser, which must find the storage under the name that the
+containers use. Add this line to your hosts file (`/etc/hosts`, or `C:\Windows\System32\drivers\etc\hosts` if your
+browser runs on Windows):
+
+```
+127.0.0.1 seaweedfs
+```
+
 `make down` stops the stack and keeps the data; `make clean` deletes it. Run `make` to list every command.
 
 To use your own passwords, edit `.env` before the first `make up`: they are stored in the data volumes, so
@@ -74,7 +82,9 @@ To simulate a past period with the weather that was observed, at 60 times the no
 make replay START=2026-06-01 END=2026-06-02 SPEED=60
 ```
 
-This stops the live simulator; `make stream` starts it again. Settings are in `.env`.
+The events go to a topic of their own, `meter-readings-replay`, so a replay can run next to the live simulator.
+
+Settings are in `.env`.
 
 ## Documentation
 - [Architecture](docs/architecture.md)
@@ -83,7 +93,7 @@ This stops the live simulator; `make stream` starts it again. Settings are in `.
   [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md),
   [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md),
   [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md),
-  [meter simulator](docs/adr/0009-meter-simulator.md)
+  [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md)
 
 ## Data sources
 - Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)

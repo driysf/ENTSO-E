@@ -55,8 +55,7 @@ stream-down: ## Stop Kafka and the simulator, leave the rest running (data is ke
 	$(COMPOSE) rm --stop --force $(STREAMING)
 
 SPEED ?= 60
-replay: ## Simulate a past period instead of now (START=2026-06-01 END=2026-06-02 SPEED=60, 0 = no limit)
-	$(COMPOSE) stop simulator
+replay: ## Simulate a past period, next to the live one (START=2026-06-01 END=2026-06-02 SPEED=60, 0 = no limit)
 	$(COMPOSE) run --rm --build -e SIM_MODE=replay -e SIM_REPLAY_START=$(START) -e SIM_REPLAY_END=$(END) \
 		-e SIM_REPLAY_SPEED=$(SPEED) simulator
 

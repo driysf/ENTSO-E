@@ -22,7 +22,8 @@ Producers and Spark only use the Kafka protocol, so another broker would need no
 - One node means one replica: losing the volume loses the events. That is fine for simulated data.
 - Topics are created by a one-shot service. Automatic creation is off, so that a typo in a topic name is an error.
 - `meter-readings` has 6 partitions and the device ID as key, so the events of a device stay in order in one
-  partition. Events are kept for 2 days, and at most 512 MB per partition. Iceberg is the long-term copy.
+  partition. Events are kept for 2 days, and at most 512 MB per partition. Iceberg is the long-term copy. The other
+  topics are described in [ADR 0010](0010-spark-streaming.md).
 - Containers connect to `kafka:9092`, programs on the host to `localhost:9094`.
 
 ## Format: JSON, described by a JSON Schema file

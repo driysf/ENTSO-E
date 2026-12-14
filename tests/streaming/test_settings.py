@@ -28,6 +28,19 @@ def test_replay_times_are_utc() -> None:
     assert settings.replay == Replay(start, start + 36 * 3600, 0)
 
 
+def test_a_replay_has_its_own_topic() -> None:
+    env = {
+        "SIM_MODE": "replay",
+        "SIM_REPLAY_START": "2026-06-01",
+        "SIM_REPLAY_END": "2026-06-02",
+    }
+
+    assert Settings.from_env({}).topic == "meter-readings"
+    assert Settings.from_env(env).topic == "meter-readings-replay"
+    with pytest.raises(ValueError, match="live topic"):
+        Settings.from_env({**env, "SIM_TOPIC": "meter-readings"})
+
+
 @pytest.mark.parametrize(
     "env",
     [

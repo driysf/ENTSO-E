@@ -12,7 +12,7 @@ from eurogrid_streaming.devices import make_sites
 from eurogrid_streaming.faults import NO_FAULTS, Delivery, FaultRates
 from eurogrid_streaming.lakehouse import DEVICES, load_weather, register_devices
 from eurogrid_streaming.runner import Runner, load_states
-from eurogrid_streaming.settings import Replay, Settings
+from eurogrid_streaming.settings import REPLAY_TOPIC, Replay, Settings
 from pyiceberg.catalog import Catalog
 
 MORNING = datetime(2026, 6, 1, 8, tzinfo=UTC)
@@ -92,7 +92,8 @@ def run_live(settings: Settings, catalog: Catalog, start: float, seconds: int) -
 def replay(catalog: Catalog, rates: FaultRates = NO_FAULTS) -> ListPublisher:
     publisher = ListPublisher()
     period = Replay(START, START + 600, speed=0)
-    Runner(Settings(devices=20, rates=rates, replay=period), catalog, publisher).run()
+    settings = Settings(devices=20, rates=rates, replay=period, topic=REPLAY_TOPIC)
+    Runner(settings, catalog, publisher).run()
     return publisher
 
 

@@ -37,13 +37,23 @@ def topic(admin: AdminClient) -> Iterator[str]:
     admin.delete_topics([name])[name].result(10)
 
 
-def test_readings_topic_is_set_up(admin: AdminClient) -> None:
-    topic = admin.list_topics(timeout=10).topics["meter-readings"]
-    resource = ConfigResource(ConfigResource.Type.TOPIC, "meter-readings")
+@pytest.mark.parametrize(
+    ("name", "partitions", "days"),
+    [
+        ("meter-readings", 6, 2),
+        ("meter-readings-dlq", 1, 30),
+        ("meter-readings-replay", 6, 2),
+        ("meter-readings-replay-dlq", 1, 2),
+    ],
+)
+def test_topics_are_set_up(admin: AdminClient, name: str, partitions: int, days: int) -> None:
+    topic = admin.list_topics(timeout=10).topics[name]
+    resource = ConfigResource(ConfigResource.Type.TOPIC, name)
     config = admin.describe_configs([resource])[resource].result(10)
 
-    assert len(topic.partitions) == 6
-    assert config["retention.ms"].value == str(2 * 24 * 60 * 60 * 1000)
+    assert len(topic.partitions) == partitions
+    assert config["retention.ms"].value == str(days * 24 * 60 * 60 * 1000)
+    assert config["message.timestamp.type"].value == "LogAppendTime"
 
 
 def test_events_of_a_device_arrive_in_order(topic: str) -> None:

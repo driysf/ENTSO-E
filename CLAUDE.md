@@ -65,7 +65,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make test`: run the unit tests
 - `make smoke`: run the integration smoke test against the running stack
 - `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
-- `make replay START=... END=... SPEED=...`: simulate a past period instead of now
+- `make replay START=... END=... SPEED=...`: simulate a past period, next to the live one
 - `make stream-smoke`: run the Kafka integration tests
 - `make lint`: ruff + mypy
 - `make dbt-parse`: check the dbt project without running it (no stack needed)

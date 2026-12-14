@@ -10,6 +10,9 @@ from typing import Any
 
 from eurogrid_streaming.faults import FaultRates
 
+LIVE_TOPIC = "meter-readings"
+REPLAY_TOPIC = "meter-readings-replay"
+
 
 class Mode(StrEnum):
     """Which time the simulated devices live in."""
@@ -45,12 +48,14 @@ class Settings:
     rates: FaultRates = field(default_factory=FaultRates)
     replay: Replay | None = None  # live without it
     state_file: Path = Path("state/registers.json")
-    topic: str = "meter-readings"
+    topic: str = LIVE_TOPIC
 
     def __post_init__(self) -> None:
         """Refuse settings that make no sense."""
         if self.devices < 1 or self.interval_s <= 0:
             raise ValueError("There must be at least one device and a positive interval")
+        if self.replay and self.topic == LIVE_TOPIC:
+            raise ValueError("A replay must not write to the live topic: all its events are old")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
@@ -83,6 +88,8 @@ class Settings:
             names = ", ".join(sorted(f"SIM_{name.upper()}" for name in unknown))
             raise ValueError(f"Unknown settings: {names}")
         replay = _read_replay(replay_values) if mode is Mode.REPLAY else None
+        if replay:
+            values.setdefault("topic", REPLAY_TOPIC)
         settings = {name: readers[name](value) for name, value in values.items()}
         return cls(**settings, rates=FaultRates(**rates), replay=replay)
 
