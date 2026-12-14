@@ -1,7 +1,7 @@
 COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test smoke dbt-build up down clean logs
+.PHONY: help setup lint format test smoke dbt-parse dbt-build up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -21,6 +21,9 @@ format: ## Fix formatting and auto-fixable lint errors
 
 test: ## Run the unit tests
 	uv run --all-packages pytest -m "not integration"
+
+dbt-parse: ## Check the dbt project without running it (needs no stack)
+	uv run --all-packages dbt parse --warn-error --project-dir transform --profiles-dir transform
 
 dbt-build: ## Build and test the dbt models on the running stack (ARGS="--vars ..." for options)
 	$(COMPOSE) build dagster-code

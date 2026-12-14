@@ -64,6 +64,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make test`: run the unit tests
 - `make smoke`: run the integration smoke test against the running stack
 - `make lint`: ruff + mypy
+- `make dbt-parse`: check the dbt project without running it (no stack needed)
 - `make dbt-build`: dbt build (models + tests) on the running stack
 Keep the Makefile up to date whenever a new routine command is introduced.
 
@@ -112,6 +113,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ### Phase 3: cloud + CI/CD
 - [ ] Terraform: S3, IAM, compute for Dagster/streaming (keep costs minimal; document the estimate)
 - [ ] GitHub Actions: lint, tests, dbt build on PRs; deploy on main
+      (lint, unit tests and dbt parse done; dbt build and deploy missing)
 **Done when:** a fresh AWS account can deploy and destroy the stack from the README instructions.
 
 ### Phase 4: ML + presentation

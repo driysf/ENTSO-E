@@ -1,5 +1,7 @@
 # eurogrid-lakehouse
 
+[![CI](https://github.com/driysf/ENTSO-E/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/driysf/ENTSO-E/actions/workflows/ci.yml)
+
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
 **Status:** Phase 1 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone and
