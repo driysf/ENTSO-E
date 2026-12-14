@@ -16,7 +16,7 @@ Code quality and readability matter more than feature count.
 ## Target architecture
 ```
 ENTSO-E API ─┐
-Open-Meteo ──┼─> Dagster assets (batch ingest) ──> Iceberg bronze (MinIO / S3)
+Open-Meteo ──┼─> Dagster assets (batch ingest) ──> Iceberg bronze (SeaweedFS / S3)
              │
 Meter sim ───┴─> Kafka (Redpanda) ──> Spark Structured Streaming ──> Iceberg bronze
                                                                          │
@@ -28,13 +28,16 @@ Meter sim ───┴─> Kafka (Redpanda) ──> Spark Structured Streaming �
 ```
 
 ## Stack (default choices; propose changes via an ADR, don't switch silently)
-- Python 3.12, managed with **uv**; lint/format with **ruff**; types checked with **mypy**; tests with **pytest**
+- Python 3.12, managed with **uv** as a single workspace (root `pyproject.toml`, one `uv.lock`, modules as
+  members; see ADR 0001); lint/format with **ruff**; types checked with **mypy**; tests with **pytest**
 - Orchestration: **Dagster** (software-defined assets)
 - Streaming: **Redpanda** (Kafka API) + **Spark Structured Streaming**
-- Table format: **Apache Iceberg** on **MinIO** locally, **S3** in the cloud, with a REST catalog
+- Table format: **Apache Iceberg** on **SeaweedFS** locally (ADR 0002), **S3** in the cloud, with **Lakekeeper**
+  as the REST catalog (ADR 0003)
 - Transformations: **dbt** (dbt-duckdb first; ClickHouse later if useful)
 - Data quality: dbt tests + data contracts on bronze schemas (Soda or Great Expectations, pick one in an ADR)
 - ML: scikit-learn/LightGBM + **MLflow**
+- Dev environment: Linux tooling (WSL2 Ubuntu on Windows)
 - Infra: **Docker Compose** for local, **Terraform** for AWS
 - CI/CD: **GitHub Actions**
 
@@ -56,8 +59,10 @@ tests/            # unit + integration tests mirroring the package layout
 ```
 
 ## Commands
+- `make setup`: install the workspace and the git hooks
 - `make up` / `make down`: start/stop the local stack (docker compose)
 - `make test`: run the unit tests
+- `make smoke`: run the integration smoke test against the running stack
 - `make lint`: ruff + mypy
 - `make dbt-build`: dbt build (models + tests)
 Keep the Makefile up to date whenever a new routine command is introduced.
@@ -86,7 +91,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 
 ### Phase 1: batch lakehouse (local)
 - [ ] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
-- [ ] Docker Compose: MinIO + Iceberg REST catalog + Dagster
+- [ ] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
 - [ ] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
 - [ ] Open-Meteo client (hourly weather for a few points per zone)
 - [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
