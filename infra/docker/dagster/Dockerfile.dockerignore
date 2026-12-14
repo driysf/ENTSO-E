@@ -1,0 +1,12 @@
+*
+!pyproject.toml
+!uv.lock
+!ingestion
+!orchestration
+!transform
+!tests
+!infra/docker/dagster/*.yaml
+**/__pycache__
+**/*.duckdb
+transform/target
+transform/logs
