@@ -18,7 +18,7 @@ Code quality and readability matter more than feature count.
 ENTSO-E API ─┐
 Open-Meteo ──┼─> Dagster assets (batch ingest) ──> Iceberg bronze (SeaweedFS / S3)
              │
-Meter sim ───┴─> Kafka (Redpanda) ──> Spark Structured Streaming ──> Iceberg bronze
+Meter sim ───┴─> Apache Kafka ──> Spark Structured Streaming ──> Iceberg bronze
                                                                          │
                                               dbt (silver → gold) <──────┘
                                                      │
@@ -31,7 +31,8 @@ Meter sim ───┴─> Kafka (Redpanda) ──> Spark Structured Streaming �
 - Python 3.12, managed with **uv** as a single workspace (root `pyproject.toml`, one `uv.lock`, modules as
   members; see ADR 0001); lint/format with **ruff**; types checked with **mypy**; tests with **pytest**
 - Orchestration: **Dagster** (software-defined assets)
-- Streaming: **Redpanda** (Kafka API) + **Spark Structured Streaming**
+- Streaming: **Apache Kafka** (official image, KRaft, single node) with JSON events described by a JSON Schema
+  file (ADR 0008) + **Spark Structured Streaming**
 - Table format: **Apache Iceberg** on **SeaweedFS** locally (ADR 0002), **S3** in the cloud, with **Lakekeeper**
   as the REST catalog (ADR 0003)
 - Transformations: **dbt** (dbt-duckdb first; ClickHouse later if useful)
@@ -63,6 +64,8 @@ tests/            # unit + integration tests mirroring the package layout
 - `make up` / `make down`: start/stop the local stack (docker compose)
 - `make test`: run the unit tests
 - `make smoke`: run the integration smoke test against the running stack
+- `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
+- `make stream-smoke`: run the Kafka integration tests
 - `make lint`: ruff + mypy
 - `make dbt-parse`: check the dbt project without running it (no stack needed)
 - `make dbt-build`: dbt build (models + tests) on the running stack
@@ -84,7 +87,8 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - **Schemas are explicit**: define bronze schemas in code; schema changes need a migration note.
 - **Docs as you go**: when a significant design choice is made, add an ADR in `docs/adr/`.
   Update the README "How to run" section whenever setup changes.
-- **Local-first**: everything must run with `make up` on a laptop, with no cloud account required.
+- **Local-first**: everything must run on a laptop, with no cloud account required. `make up` starts the batch
+  stack; `make stream` adds the streaming services, which use more memory (ADR 0008).
   The cloud deployment is optional and must be fully destroyable with `terraform destroy`.
 - Don't add a dependency without a short justification in the PR/commit message.
 
@@ -106,7 +110,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ### Phase 2: streaming
 - [ ] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
       late and out-of-order events, occasional bad records)
-- [ ] Redpanda in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
+- [ ] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
 - [ ] Data contracts on bronze; quality checks + alerting on stale/missing data
 **Done when:** the stream runs continuously, bad records land in the DLQ, and throughput is measured and documented.
 

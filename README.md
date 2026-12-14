@@ -55,7 +55,8 @@ make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
   [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md),
   [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md),
-  [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md)
+  [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md),
+  [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md)
 
 ## Data sources
 - Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)

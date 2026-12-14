@@ -18,7 +18,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["ingestion", "orchestration", "transform"]
+members = ["ingestion", "orchestration", "streaming", "transform"]
 
 [tool.uv.sources]
 eurogrid-ingestion = { workspace = true }
@@ -35,13 +35,17 @@ select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "DTZ", "S", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["ingestion/src", "orchestration/src", "tests"]
+files = ["ingestion/src", "orchestration/src", "streaming/src", "tests"]
 explicit_package_bases = true
-mypy_path = ["ingestion/src", "orchestration/src"]
+mypy_path = ["ingestion/src", "orchestration/src", "streaming/src"]
 
 [[tool.mypy.overrides]]
 module = ["pyarrow.*", "defusedxml.*"] # ship no type information
 ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "confluent_kafka.*" # its public names are not marked as exported
+implicit_reexport = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -50,4 +54,7 @@ filterwarnings = [
     "ignore:Delete operation did not match any records:UserWarning", # first write of a day
     "ignore:Parameter `backfill_policy`:dagster.BetaWarning",
 ]
-markers = ["integration: needs the running docker compose stack"]
+markers = [
+    "integration: needs the running docker compose stack",
+    "streaming: needs Kafka too (make stream)",
+]

@@ -9,11 +9,13 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY ingestion/pyproject.toml ingestion/
 COPY orchestration/pyproject.toml orchestration/
+COPY streaming/pyproject.toml streaming/
 COPY transform/pyproject.toml transform/
 RUN uv sync --frozen --all-packages --no-dev --no-install-workspace
 
 COPY ingestion ingestion
 COPY orchestration orchestration
+COPY streaming streaming
 COPY transform transform
 RUN uv sync --frozen --all-packages --no-dev
 

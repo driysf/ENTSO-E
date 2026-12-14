@@ -3,6 +3,7 @@
 !uv.lock
 !ingestion
 !orchestration
+!streaming
 !transform
 !tests
 !infra/docker/dagster/*.yaml

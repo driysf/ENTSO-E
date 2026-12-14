@@ -155,6 +155,50 @@ services:
     working_dir: /app/transform
     entrypoint: ["dbt"]
 
+  kafka:
+    image: apache/kafka:4.4.0
+    profiles: ["streaming"]
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      # Clients must be able to reach the address that the broker advertises, so containers and
+      # programs on the host each get their own.
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://localhost:9093,HOST://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,HOST://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      # Kafka's own topics want three replicas by default. There is one broker.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "127.0.0.1:9094:9094"
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 60s # each check starts a JVM
+      timeout: 15s
+      start_period: 60s
+      start_interval: 3s
+
+  kafka-topics:
+    image: apache/kafka:4.4.0
+    profiles: ["streaming"]
+    restart: "no"
+    entrypoint: ["/bin/sh", "/etc/kafka/create-topics.sh"]
+    volumes:
+      - ./kafka/create-topics.sh:/etc/kafka/create-topics.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   smoke:
     profiles: ["test"]
     image: eurogrid/smoke:local
@@ -166,10 +210,12 @@ services:
     environment:
       ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
       ICEBERG_WAREHOUSE: lakehouse
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       RAW_S3_ENDPOINT: http://seaweedfs:8333
       RAW_S3_ACCESS_KEY: ${RAW_S3_ACCESS_KEY:?}
       RAW_S3_SECRET_KEY: ${RAW_S3_SECRET_KEY:?}
 
 volumes:
+  kafka-data:
   postgres-data:
   seaweedfs-data:

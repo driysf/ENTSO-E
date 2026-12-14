@@ -1,0 +1,13 @@
+[project]
+name = "eurogrid-streaming"
+version = "0.1.0"
+description = "Meter and PV-inverter simulator"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "confluent-kafka>=2.16",
+    "eurogrid-ingestion",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

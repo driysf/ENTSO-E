@@ -62,4 +62,6 @@ Details: [silver weather](adr/0007-silver-weather.md).
 | `dagster-code` | Loads the project's code, and is where runs execute |
 | `dagster-webserver`, `dagster-daemon` | UI, and schedules, sensors and backfills |
 | `dbt` | Runs dbt inside the stack's network, only started by `make dbt-build`. Dagster runs dbt in its own containers |
-| `smoke` | Integration test, only started by `make smoke` |
+| `smoke` | Integration test, only started by `make smoke` and `make stream-smoke` |
+| `kafka` | Event broker, one node in KRaft mode. Started by `make stream` |
+| `kafka-topics` | One-shot: creates the topics |
