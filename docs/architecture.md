@@ -31,12 +31,22 @@ replaces that zone and day in Iceberg. With `rebuild_from_raw` it skips the API 
 
 | Bronze table | Source | Status |
 |---|---|---|
-| `weather_observed` | Open-Meteo, ERA5 | Verified with a real 30-day backfill |
-| `weather_forecast` | Open-Meteo, previous runs | Verified with a real 30-day backfill |
+| `weather_observed` | Open-Meteo, ERA5 | Loaded since 2025-01-01 |
+| `weather_forecast` | Open-Meteo, previous runs | Loaded since 2025-01-01 |
 | `day_ahead_prices`, `actual_load`, `generation_per_type` | ENTSO-E | **Unverified** until tested on real responses |
 
 Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-meteo.md),
 [bronze writes](adr/0006-bronze-writes.md).
+
+## Transformations
+dbt reads bronze and writes silver. DuckDB does the computing, and the tables are Iceberg tables in the same catalog.
+
+| Silver table | One row per |
+|---|---|
+| `weather_observed_hourly` | Zone and hour |
+| `weather_forecast_hourly` | Zone, hour and lead time |
+
+Details: [silver weather](adr/0007-silver-weather.md).
 
 ## Services
 
@@ -49,4 +59,5 @@ Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-me
 | `lakekeeper-init` | One-shot: bootstraps the catalog and registers the `lakehouse` warehouse |
 | `dagster-code` | Loads the project's code, and is where runs execute |
 | `dagster-webserver`, `dagster-daemon` | UI, and schedules, sensors and backfills |
+| `dbt` | Runs dbt inside the stack's network, only started by `make dbt-build` |
 | `smoke` | Integration test, only started by `make smoke` |

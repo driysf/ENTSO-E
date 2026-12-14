@@ -11,3 +11,20 @@ flags:
 vars:
   # The file that ingestion uses, so coordinates and weights have a single source.
   weather_points_csv: "{{ env_var('WEATHER_POINTS_CSV', '../ingestion/src/eurogrid_ingestion/open_meteo/weather_points.csv') }}"
+
+  # A normal run computes this many days again. It must cover the longest trailing window that the
+  # schedules fetch again (10 days, ADR 0006).
+  lookback_days: 14
+  # Compute the whole history again, for example after a backfill of older days.
+  full_rebuild: false
+
+models:
+  eurogrid:
+    silver:
+      +materialized: incremental
+      +incremental_strategy: delete+insert
+      +on_schema_change: fail
+      # dbt cannot rebuild a table by renaming on our Iceberg catalog (ADR 0007), so
+      # --full-refresh is handled by empty_before_rebuild instead.
+      +full_refresh: false
+      +pre-hook: "{{ empty_before_rebuild() }}"

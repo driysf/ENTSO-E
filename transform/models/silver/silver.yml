@@ -1,0 +1,115 @@
+version: 2
+
+models:
+  - name: weather_points
+    description: >
+      Where the weather is sampled, with the weight of each point for wind and for solar variables.
+      Read from the file that ingestion uses.
+
+  - name: weather_observed_hourly
+    description: >
+      Observed weather (ERA5) per zone and UTC hour. ADR 0007 explains how points are combined.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc] }
+      - complete_days
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the hour that the row describes.
+        data_tests: [not_null]
+      - name: temperature_c
+        description: Air temperature at 2 m, mean of all points.
+        data_tests:
+          - between:
+              arguments: { min: -40, max: 50 }
+      - name: wind_speed_10m_ms
+        description: Wind speed at 10 m, mean of the wind points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 60 }
+      - name: wind_speed_100m_ms
+        description: Wind speed at 100 m, mean of the wind points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 80 }
+      - name: wind_speed_100m_cubed_m3s3
+        description: >
+          Mean of the cubed wind speed at 100 m, over the wind points. Follows wind power below
+          rated speed, and overstates it above (ADR 0007).
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 512000 }
+      - name: shortwave_radiation_wm2
+        description: Solar radiation on a horizontal surface, mean of the solar points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 1400 }
+      - name: cloud_cover_pct
+        description: Total cloud cover, mean of the solar points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 100 }
+
+  - name: weather_forecast_hourly
+    description: >
+      Forecast weather per zone and UTC hour, as predicted 1 and 2 days earlier.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, lead_days, ts_utc] }
+      - complete_days:
+          arguments: { keys: [lead_days] }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: lead_days
+        description: >
+          How many days earlier the forecast was made. Only 2 may be used to predict prices (ADR 0005).
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments: { values: [1, 2], quote: false }
+      - name: ts_utc
+        description: Start of the hour that the row describes.
+        data_tests: [not_null]
+      - name: temperature_c
+        description: Air temperature at 2 m, mean of all points.
+        data_tests:
+          - between:
+              arguments: { min: -40, max: 50 }
+      - name: wind_speed_10m_ms
+        description: Wind speed at 10 m, mean of the wind points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 60 }
+      - name: wind_speed_100m_ms
+        description: Wind speed at 100 m, mean of the wind points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 80 }
+      - name: wind_speed_100m_cubed_m3s3
+        description: >
+          Mean of the cubed wind speed at 100 m, over the wind points. Follows wind power below
+          rated speed, and overstates it above (ADR 0007).
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 512000 }
+      - name: shortwave_radiation_wm2
+        description: Solar radiation on a horizontal surface, mean of the solar points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 1400 }
+      - name: cloud_cover_pct
+        description: Total cloud cover, mean of the solar points.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 100 }

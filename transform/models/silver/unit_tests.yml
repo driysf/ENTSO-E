@@ -1,0 +1,78 @@
+version: 2
+
+# Two readings per point give one hour. The numbers are chosen so that every way of getting the
+# weights or the hours wrong gives a different result.
+unit_tests:
+  - name: combines_points_by_technology_and_shifts_hours
+    description: >
+      Wind uses the wind points, sun the solar points, temperature all. Radiation comes from the
+      next reading, the rest is the mean of both. The last reading gives no row of its own.
+    model: weather_observed_hourly
+    overrides: { macros: { is_incremental: false } }
+    given:
+      - input: ref('weather_points')
+        format: sql
+        rows: |
+          select 'IT_SOUTH' as zone, 1.0 as latitude, 1.0 as longitude, 1.0 as wind_weight, 1.0 as solar_weight
+          union all select 'IT_SOUTH', 2.0, 2.0, 1.0, 0.0
+          union all select 'IT_SOUTH', 3.0, 3.0, 0.0, 1.0
+      - input: source('bronze', 'weather_observed')
+        rows:
+          - &p1_00 {zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 10, wind_speed_10m_ms: 1, wind_speed_100m_ms: 2, shortwave_radiation_wm2: 900, cloud_cover_pct: 0}
+          - &p1_01 {zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 01:00:00+00", temperature_c: 12, wind_speed_10m_ms: 3, wind_speed_100m_ms: 4, shortwave_radiation_wm2: 100, cloud_cover_pct: 20}
+          - &p2_00 {zone: IT_SOUTH, latitude: 2, longitude: 2, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 20, wind_speed_10m_ms: 5, wind_speed_100m_ms: 6, shortwave_radiation_wm2: 900, cloud_cover_pct: 90}
+          - &p2_01 {zone: IT_SOUTH, latitude: 2, longitude: 2, ts_utc: "2026-06-01 01:00:00+00", temperature_c: 22, wind_speed_10m_ms: 7, wind_speed_100m_ms: 8, shortwave_radiation_wm2: 900, cloud_cover_pct: 90}
+          - &p3_00 {zone: IT_SOUTH, latitude: 3, longitude: 3, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 30, wind_speed_10m_ms: 50, wind_speed_100m_ms: 50, shortwave_radiation_wm2: 900, cloud_cover_pct: 40}
+          - &p3_01 {zone: IT_SOUTH, latitude: 3, longitude: 3, ts_utc: "2026-06-01 01:00:00+00", temperature_c: 32, wind_speed_10m_ms: 50, wind_speed_100m_ms: 50, shortwave_radiation_wm2: 300, cloud_cover_pct: 60}
+    expect:
+      rows:
+        # wind cubed: ((8 + 64) / 2 + (216 + 512) / 2) / 2
+        - {zone: IT_SOUTH, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 21, wind_speed_10m_ms: 4, wind_speed_100m_ms: 5, wind_speed_100m_cubed_m3s3: 200, shortwave_radiation_wm2: 200, cloud_cover_pct: 30}
+
+  - name: skips_hours_where_a_point_is_missing
+    model: weather_observed_hourly
+    overrides: { macros: { is_incremental: false } }
+    given:
+      - input: ref('weather_points')
+        format: sql
+        rows: |
+          select 'IT_SOUTH' as zone, 1.0 as latitude, 1.0 as longitude, 1.0 as wind_weight, 1.0 as solar_weight
+          union all select 'IT_SOUTH', 2.0, 2.0, 1.0, 0.0
+      - input: source('bronze', 'weather_observed')
+        rows: [*p1_00, *p1_01, *p2_00]
+    expect:
+      rows: []
+
+  - name: does_not_bridge_a_gap_between_readings
+    model: weather_observed_hourly
+    overrides: { macros: { is_incremental: false } }
+    given:
+      - input: ref('weather_points')
+        format: sql
+        rows: |
+          select 'IT_SOUTH' as zone, 1.0 as latitude, 1.0 as longitude, 1.0 as wind_weight, 1.0 as solar_weight
+      - input: source('bronze', 'weather_observed')
+        rows:
+          - *p1_00
+          - {zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 02:00:00+00", temperature_c: 12, wind_speed_10m_ms: 3, wind_speed_100m_ms: 4, shortwave_radiation_wm2: 100, cloud_cover_pct: 20}
+    expect:
+      rows: []
+
+  - name: keeps_lead_times_apart
+    model: weather_forecast_hourly
+    overrides: { macros: { is_incremental: false } }
+    given:
+      - input: ref('weather_points')
+        format: sql
+        rows: |
+          select 'IT_SOUTH' as zone, 1.0 as latitude, 1.0 as longitude, 1.0 as wind_weight, 1.0 as solar_weight
+      - input: source('bronze', 'weather_forecast')
+        rows:
+          - {lead_days: 1, zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 10, wind_speed_10m_ms: 1, wind_speed_100m_ms: 1, shortwave_radiation_wm2: 0, cloud_cover_pct: 0}
+          - {lead_days: 1, zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 01:00:00+00", temperature_c: 10, wind_speed_10m_ms: 1, wind_speed_100m_ms: 1, shortwave_radiation_wm2: 100, cloud_cover_pct: 0}
+          - {lead_days: 2, zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 20, wind_speed_10m_ms: 2, wind_speed_100m_ms: 2, shortwave_radiation_wm2: 0, cloud_cover_pct: 0}
+          - {lead_days: 2, zone: IT_SOUTH, latitude: 1, longitude: 1, ts_utc: "2026-06-01 01:00:00+00", temperature_c: 20, wind_speed_10m_ms: 2, wind_speed_100m_ms: 2, shortwave_radiation_wm2: 200, cloud_cover_pct: 0}
+    expect:
+      rows:
+        - {zone: IT_SOUTH, lead_days: 1, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 10, wind_speed_10m_ms: 1, wind_speed_100m_ms: 1, wind_speed_100m_cubed_m3s3: 1, shortwave_radiation_wm2: 100, cloud_cover_pct: 0}
+        - {zone: IT_SOUTH, lead_days: 2, ts_utc: "2026-06-01 00:00:00+00", temperature_c: 20, wind_speed_10m_ms: 2, wind_speed_100m_ms: 2, wind_speed_100m_cubed_m3s3: 8, shortwave_radiation_wm2: 200, cloud_cover_pct: 0}

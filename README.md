@@ -2,8 +2,8 @@
 
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
-**Status:** Phase 1 in progress. Weather data is loaded into bronze Iceberg tables. The ENTSO-E
-client and assets are written but **unverified**: they have only been tested on hand-written XML.
+**Status:** Phase 1 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone and
+hour. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -39,12 +39,19 @@ by `make up`.
 Loading the same days again replaces them, so it is always safe. Daily schedules exist for every table but are off;
 switch them on under **Automation**.
 
+Then build and test the silver tables:
+
+```bash
+make dbt-build                                     # everything the first time, then the last 14 days
+make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything, after loading older days
+```
+
 ## Documentation
 - [Architecture](docs/architecture.md)
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
   [Lakekeeper and vended credentials](docs/adr/0003-iceberg-catalog.md),
   [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md),
-  [bronze writes](docs/adr/0006-bronze-writes.md)
+  [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md)
 
 ## Data sources
 - Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)

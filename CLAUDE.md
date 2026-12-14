@@ -64,7 +64,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make test`: run the unit tests
 - `make smoke`: run the integration smoke test against the running stack
 - `make lint`: ruff + mypy
-- `make dbt-build`: dbt build (models + tests)
+- `make dbt-build`: dbt build (models + tests) on the running stack
 Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Rules for working in this repo
@@ -98,6 +98,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
       (weather verified with a real backfill; ENTSO-E assets unverified)
 - [ ] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share
+      (silver weather done; the rest waits for real ENTSO-E data)
 - [ ] dbt tests + README with an architecture diagram
 **Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
 

@@ -1,0 +1,44 @@
+{#
+  Every zone has 24 rows for every UTC day, from the first day in the table on.
+
+  The most recent days are left out, counted back from the last day in the table: an hour needs
+  the next reading, so the last day always ends at 22:00. Days and zones without any row fail too.
+  `keys` are the columns that identify a series besides the zone.
+#}
+{% test complete_days(model, keys=[], skip_recent_days=2) %}
+with days as (
+    select unnest(generate_series(
+        min(ts_utc)::date,
+        max(ts_utc)::date - {{ skip_recent_days }},
+        interval 1 day
+    ))::date as day
+    from {{ model }}
+),
+
+series as (
+    select *
+    from (select distinct zone from {{ ref("weather_points") }})
+    {% for key in keys -%}
+    cross join (select distinct {{ key }} from {{ model }})
+    {% endfor %}
+),
+
+hours as (
+    select
+        zone,
+        {% for key in keys %}{{ key }}, {% endfor %}
+        ts_utc::date as day,
+        count(*) as hours
+    from {{ model }}
+    group by all
+)
+
+select
+    series.*,
+    days.day,
+    coalesce(hours.hours, 0) as hours
+from series
+cross join days
+left join hours using (zone, {% for key in keys %}{{ key }}, {% endfor %}day)
+where coalesce(hours.hours, 0) <> 24
+{% endtest %}

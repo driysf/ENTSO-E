@@ -31,7 +31,7 @@ target-version = "py312"
 select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "DTZ", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"] # pytest relies on bare asserts
+"tests/**" = ["S101", "S608"] # pytest relies on bare asserts; tests build SQL from constants
 
 [tool.mypy]
 strict = true
