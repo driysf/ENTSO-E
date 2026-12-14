@@ -74,7 +74,7 @@ def dbt_models(context: AssetExecutionContext, dbt: DbtCliResource) -> Iterator[
     yield from dbt.cli(args, context=context).stream()
 
 
-# On by default, unlike the schedules: it calls no outside service, and silver would go stale.
+# On by default: it calls no outside service, and without it silver would go stale.
 AUTOMATION = AutomationConditionSensorDefinition(
     "build_dbt_models_after_changes",
     target=AssetSelection.assets(dbt_models),

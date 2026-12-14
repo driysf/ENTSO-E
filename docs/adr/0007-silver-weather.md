@@ -64,7 +64,7 @@ silver day D depends on the bronze days D and D+1, because the first reading of 
 bronze day D is loaded or corrected, however old it is, silver rebuilds D-1 and D. A run covers one range of
 consecutive days. Dagster waits until no run or backfill is writing to those bronze days.
 
-- This is on by default, unlike the schedules, because it calls no outside service.
+- This is on by default, because it calls no outside service.
 - Missing bronze days do not block a build: the newest day always lacks the one after it.
 - A failed data test fails the run, but the new rows are already in the table by then.
 

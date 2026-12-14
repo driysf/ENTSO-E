@@ -34,12 +34,12 @@ changing them later requires `make clean`. After pulling changes, compare your `
 variables.
 
 ## Load data
-In the [Dagster UI](http://localhost:3000), open an asset in the `bronze` group, choose **Materialize**, and select a
+In the [Dagster UI](http://localhost:3000), open an asset in the `entsoe` or `open_meteo` group, choose **Materialize**, and select a
 range of days. Weather needs no account. The ENTSO-E assets need a token in `.env` as `ENTSOE_API_TOKEN`, followed
 by `make up`.
 
-Loading the same days again replaces them, so it is always safe. Daily schedules exist for every table but are off;
-switch them on under **Automation**.
+Loading the same days again replaces them, so it is always safe. Weather is also loaded every morning
+by a schedule. The ENTSO-E schedules are off; switch them on under **Automation**.
 
 Silver follows by itself: within a minute after bronze days change, Dagster rebuilds and tests exactly those days.
 

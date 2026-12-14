@@ -26,8 +26,9 @@ fails and writes nothing to bronze, but the responses already fetched stay in th
 **One writer per table.** Concurrent Iceberg commits to a table conflict, so each asset has a Dagster pool with a
 limit of one run. Different tables load in parallel.
 
-**Every schedule fetches a trailing window again**, in a single run. All schedules are off by default. The longest
-window must fit in dbt's `lookback_days` (ADR 0007).
+**Every schedule fetches a trailing window again**, in a single run. The weather schedules are on by default, the
+ENTSO-E ones off until the client is verified. The longest window must fit in dbt's `lookback_days` (ADR 0007). After
+a long stop of the stack, backfill the days that no window covered; until then the completeness test fails.
 
 | Table | Every day at (UTC) | Days fetched, relative to today | Why |
 |---|---|---|---|

@@ -19,9 +19,11 @@ def tick(name: str) -> RunRequest:
     return requests[0]
 
 
-def test_every_schedule_is_off_by_default() -> None:
+def test_only_the_weather_schedules_are_on_by_default() -> None:
+    on = {s.name for s in SCHEDULES if s.default_status == DefaultScheduleStatus.RUNNING}
+
     assert len(SCHEDULES) == 5
-    assert {s.default_status for s in SCHEDULES} == {DefaultScheduleStatus.STOPPED}
+    assert on == {"weather_observed_daily", "weather_forecast_daily"}
 
 
 @pytest.mark.parametrize(
