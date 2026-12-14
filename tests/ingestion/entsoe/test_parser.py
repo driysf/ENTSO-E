@@ -3,14 +3,15 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from eurogrid_ingestion.entsoe.models import Direction, DocumentType, RawResponse
+from eurogrid_ingestion.entsoe.models import Direction, DocumentType
 from eurogrid_ingestion.entsoe.parser import (
     EntsoeParseError,
     parse_generation,
     parse_load,
     parse_prices,
 )
-from eurogrid_ingestion.entsoe.zones import Zone
+from eurogrid_ingestion.landing import RawResponse
+from eurogrid_ingestion.zones import Zone
 
 Xml = Callable[[str], bytes]
 MakeRaw = Callable[[DocumentType, bytes], RawResponse]

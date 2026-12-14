@@ -1,12 +1,13 @@
-"""Typed rows and raw responses."""
+"""Datasets and typed rows."""
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from eurogrid_ingestion.entsoe.zones import Zone
+from eurogrid_ingestion.zones import Zone
+
+SOURCE = "entsoe"
 
 
 class DocumentType(StrEnum):
@@ -22,18 +23,6 @@ class Direction(StrEnum):
 
     GENERATION = "generation"
     CONSUMPTION = "consumption"
-
-
-@dataclass(frozen=True, kw_only=True)
-class RawResponse:
-    """One API response, exactly as received, and the request that produced it."""
-
-    document_type: DocumentType
-    zone: Zone
-    day: date
-    params: Mapping[str, str]  # never includes the token
-    fetched_at: datetime
-    body: bytes
 
 
 @dataclass(frozen=True, kw_only=True)

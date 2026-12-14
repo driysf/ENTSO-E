@@ -20,8 +20,8 @@ day can be fetched again on its own. The cost is more requests: 30 days for all 
 
 **Land first, parse second.** Every accepted response is stored byte for byte before it is parsed:
 
-    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.xml    the response
-    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.json   the request parameters, without the token
+    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.xml            the response
+    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.request.json   the request parameters, without the token
 
 Files are never replaced, so every revision is kept. Bronze can be rebuilt from the latest file of each day,
 including after a parser bug. The ingestion service has its own key, which only reaches the `raw` bucket.

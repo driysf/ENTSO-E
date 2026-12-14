@@ -4,9 +4,8 @@ import os
 from datetime import UTC, date, datetime
 
 import pytest
-from eurogrid_ingestion.entsoe.landing import LandingArea
-from eurogrid_ingestion.entsoe.models import DocumentType, RawResponse
-from eurogrid_ingestion.entsoe.zones import Zone
+from eurogrid_ingestion.landing import LandingArea, RawResponse
+from eurogrid_ingestion.zones import Zone
 from pyarrow import fs
 
 pytestmark = pytest.mark.integration
@@ -26,7 +25,8 @@ def filesystem() -> fs.FileSystem:
 
 def test_raw_responses_round_trip(filesystem: fs.FileSystem) -> None:
     raw = RawResponse(
-        document_type=DocumentType.ACTUAL_LOAD,
+        source="entsoe",
+        dataset="A65",
         zone=Zone.IT_NORTH,
         day=DAY,
         params={"documentType": "A65"},
@@ -36,7 +36,7 @@ def test_raw_responses_round_trip(filesystem: fs.FileSystem) -> None:
     landing = LandingArea.from_env()
     try:
         landing.save(raw)
-        assert landing.latest(raw.document_type, raw.zone, DAY) == raw
+        assert landing.latest(raw.source, raw.dataset, raw.zone, DAY) == raw
     finally:
         filesystem.delete_dir(f"raw/entsoe/A65/IT_NORTH/{DAY.isoformat()}")
 

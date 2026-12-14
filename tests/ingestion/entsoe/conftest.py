@@ -3,10 +3,9 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from eurogrid_ingestion.entsoe.landing import LandingArea
-from eurogrid_ingestion.entsoe.models import DocumentType, RawResponse
-from eurogrid_ingestion.entsoe.zones import Zone
-from pyarrow import fs
+from eurogrid_ingestion.entsoe.models import SOURCE, DocumentType
+from eurogrid_ingestion.landing import RawResponse
+from eurogrid_ingestion.zones import Zone
 
 FIXTURES = Path(__file__).parents[2] / "fixtures" / "entsoe" / "handwritten"
 
@@ -22,7 +21,8 @@ def xml() -> Callable[[str], bytes]:
 def make_raw() -> MakeRaw:
     def make(document_type: DocumentType, body: bytes) -> RawResponse:
         return RawResponse(
-            document_type=document_type,
+            source=SOURCE,
+            dataset=document_type.value,
             zone=Zone.IT_NORTH,
             day=date(2026, 1, 15),
             params={"documentType": document_type.value},
@@ -31,8 +31,3 @@ def make_raw() -> MakeRaw:
         )
 
     return make
-
-
-@pytest.fixture
-def landing(tmp_path: Path) -> LandingArea:
-    return LandingArea(fs.LocalFileSystem(), tmp_path.as_posix())

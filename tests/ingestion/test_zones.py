@@ -1,4 +1,4 @@
-from eurogrid_ingestion.entsoe.zones import Zone
+from eurogrid_ingestion.zones import Zone
 
 
 def test_the_seven_italian_zones_have_distinct_valid_codes() -> None:

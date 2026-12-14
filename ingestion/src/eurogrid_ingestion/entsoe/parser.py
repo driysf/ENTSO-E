@@ -15,8 +15,8 @@ from eurogrid_ingestion.entsoe.models import (
     Direction,
     DocumentType,
     GenerationPerType,
-    RawResponse,
 )
+from eurogrid_ingestion.landing import RawResponse
 
 RESOLUTION_MINUTES = {"PT15M": 15, "PT30M": 30, "PT60M": 60, "PT1H": 60}
 REPEATS_OMITTED_POINTS = "A03"  # curve type: an omitted point equals the previous one
@@ -118,8 +118,8 @@ def parse_generation(raw: RawResponse) -> list[GenerationPerType]:
 
 
 def _time_series(raw: RawResponse, expected: DocumentType) -> list[Element]:
-    if raw.document_type != expected:
-        raise EntsoeParseError(f"expected a {expected} response, got {raw.document_type}")
+    if raw.dataset != expected:
+        raise EntsoeParseError(f"expected a {expected} response, got {raw.dataset}")
     reason = rejection_reason(raw.body)
     if reason is not None:
         if is_no_data(reason):
