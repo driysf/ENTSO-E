@@ -25,9 +25,7 @@ readings as (
         points.*
     from {{ readings }} as readings
     inner join points using (zone, latitude, longitude)
-    {% if not is_rebuild() -%}
-    where readings.ts_utc >= {{ window_start() }}
-    {%- endif %}
+    where {{ readings_in_window("readings.ts_utc") }}
 ),
 
 -- A row describes the hour that starts at ts_utc. The sources give instant values at the start

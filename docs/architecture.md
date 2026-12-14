@@ -40,8 +40,8 @@ Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-me
 
 ## Transformations
 dbt reads bronze and writes silver. DuckDB does the computing, and the tables are Iceberg tables in the same catalog.
-In Dagster, every dbt model is an asset and every dbt test an asset check. A model is built when its bronze table has
-changed and no run or backfill is still writing to it.
+In Dagster, every dbt model is an asset with daily partitions, and every dbt test an asset check. When bronze days
+change, the silver days that depend on them are rebuilt.
 
 | Silver table | One row per |
 |---|---|

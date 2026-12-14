@@ -8,7 +8,7 @@ unit_tests:
       Wind uses the wind points, sun the solar points, temperature all. Radiation comes from the
       next reading, the rest is the mean of both. The last reading gives no row of its own.
     model: weather_observed_hourly
-    overrides: { macros: { is_incremental: false } }
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
     given:
       - input: ref('weather_points')
         format: sql
@@ -31,7 +31,7 @@ unit_tests:
 
   - name: skips_hours_where_a_point_is_missing
     model: weather_observed_hourly
-    overrides: { macros: { is_incremental: false } }
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
     given:
       - input: ref('weather_points')
         format: sql
@@ -45,7 +45,7 @@ unit_tests:
 
   - name: does_not_bridge_a_gap_between_readings
     model: weather_observed_hourly
-    overrides: { macros: { is_incremental: false } }
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
     given:
       - input: ref('weather_points')
         format: sql
@@ -60,7 +60,7 @@ unit_tests:
 
   - name: keeps_lead_times_apart
     model: weather_forecast_hourly
-    overrides: { macros: { is_incremental: false } }
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
     given:
       - input: ref('weather_points')
         format: sql

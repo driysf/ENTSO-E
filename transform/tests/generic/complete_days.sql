@@ -4,6 +4,8 @@
   The most recent days are left out, counted back from the last day in bronze: an hour needs the
   next reading, so the last day always ends at 22:00. Days and zones without any row fail too.
   Failures on old days usually mean that they were loaded late and need `full_rebuild: true`.
+
+  A run with `start_day` and `end_day` only checks those days: others may be waiting for their turn.
   `keys` are the columns that identify a series besides the zone.
 #}
 {% test complete_days(model, bronze, keys=[], skip_recent_days=2) %}
@@ -41,5 +43,9 @@ select
 from series
 cross join days
 left join hours using (zone, {% for key in keys %}{{ key }}, {% endfor %}day)
-where coalesce(hours.hours, 0) <> 24
+where
+    coalesce(hours.hours, 0) <> 24
+    {% if var("start_day") is not none -%}
+    and days.day between date '{{ var("start_day") }}' and date '{{ var("end_day") }}'
+    {%- endif %}
 {% endtest %}

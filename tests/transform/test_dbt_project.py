@@ -1,16 +1,13 @@
 """Runs the dbt project on a local DuckDB file instead of the Iceberg catalog."""
 
 from collections.abc import Callable
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import duckdb
-import pyarrow as pa
 import pytest
 from dbt.adapters.duckdb.connections import DuckDBConnectionManager
 from dbt.cli.main import dbtRunner, dbtRunnerResult
-from eurogrid_ingestion.bronze import WEATHER_FORECAST, WEATHER_OBSERVED, BronzeTable
-from eurogrid_ingestion.open_meteo.locations import POINTS
 
 PROJECT_DIR = Path(__file__).parents[2] / "transform"
 TODAY = datetime.now(UTC).date()
@@ -18,42 +15,6 @@ OLD_DAY = TODAY - timedelta(days=20)
 RECENT_DAY = TODAY - timedelta(days=10)
 
 type Dbt = Callable[..., dbtRunnerResult]
-
-
-@pytest.fixture
-def lakehouse(tmp_path: Path) -> Path:
-    """A DuckDB file with the bronze weather tables, covering the last 30 days."""
-    path = tmp_path / "lakehouse.duckdb"
-    with duckdb.connect(str(path)) as db:
-        db.execute("create schema bronze")
-        create_weather(db, WEATHER_OBSERVED, [None])
-        create_weather(db, WEATHER_FORECAST, [1, 2])
-    return path
-
-
-def create_weather(
-    db: duckdb.DuckDBPyConnection, table: BronzeTable, leads: list[int | None]
-) -> None:
-    start = datetime.combine(TODAY - timedelta(days=30), time(), UTC)
-    values = {name: 10.0 for name in table.columns if name.endswith(("_c", "_ms", "_wm2", "_pct"))}
-    rows = [
-        {
-            "zone": zone.name,
-            "latitude": point.latitude,
-            "longitude": point.longitude,
-            "ts_utc": start + timedelta(hours=hour),
-            "ingested_at": start,
-            **({} if lead is None else {"lead_days": lead}),
-            **values,
-        }
-        for zone, points in POINTS.items()
-        for point in points
-        for hour in range(30 * 24)
-        for lead in leads
-    ]
-    arrow_table = pa.Table.from_pylist(rows, schema=table.schema.as_arrow())
-    db.register("arrow_table", arrow_table)
-    db.execute(f"create table bronze.{table.name} as from arrow_table")
 
 
 @pytest.fixture
@@ -118,6 +79,55 @@ def test_normal_run_only_recomputes_the_lookback_window(dbt: Dbt, lakehouse: Pat
 
     assert noon_temperature(lakehouse, RECENT_DAY) == 20
     assert noon_temperature(lakehouse, OLD_DAY) == 10
+
+
+def days(first: date, last: date) -> tuple[str, str]:
+    return ("--vars", f"{{start_day: {first}, end_day: {last}}}")
+
+
+def test_day_range_recomputes_exactly_those_days(dbt: Dbt, lakehouse: Path) -> None:
+    assert dbt("run").success
+    next_day = OLD_DAY + timedelta(days=1)
+    before, after = OLD_DAY - timedelta(days=1), OLD_DAY + timedelta(days=2)
+    for day in (before, OLD_DAY, next_day, after):
+        warm_up(lakehouse, day)
+
+    assert dbt("build", *days(OLD_DAY, next_day)).success
+
+    temperatures = [noon_temperature(lakehouse, d) for d in (before, OLD_DAY, next_day, after)]
+    assert temperatures == [10, 20, 20, 10]
+    last_hour = f"""
+        select distinct temperature_c from silver.weather_observed_hourly
+        where ts_utc = '{before} 23:00+00'
+    """
+    assert query(lakehouse, last_hour) == [(10,)]
+
+
+def test_day_range_removes_hours_that_bronze_lost(dbt: Dbt, lakehouse: Path) -> None:
+    assert dbt("run").success
+    query(lakehouse, f"delete from bronze.weather_observed where ts_utc = '{OLD_DAY} 12:00+00'")
+
+    assert dbt("run", *days(OLD_DAY, OLD_DAY)).success
+
+    hours = f"""
+        select distinct hour(ts_utc) from silver.weather_observed_hourly
+        where ts_utc::date = '{OLD_DAY}'
+    """
+    assert {hour for (hour,) in query(lakehouse, hours)} == set(range(24)) - {11, 12}
+    assert not dbt("test", "--select", "test_name:complete_days", *days(OLD_DAY, OLD_DAY)).success
+
+
+def test_first_run_with_a_day_range_builds_and_checks_only_those_days(
+    dbt: Dbt, lakehouse: Path
+) -> None:
+    assert dbt("build", *days(OLD_DAY, RECENT_DAY)).success
+
+    built = "select min(ts_utc)::date, max(ts_utc)::date from silver.weather_observed_hourly"
+    assert query(lakehouse, built) == [(OLD_DAY, RECENT_DAY)]
+
+
+def test_half_a_day_range_is_an_error(dbt: Dbt) -> None:
+    assert not dbt("run", "--vars", f"start_day: {OLD_DAY}").success
 
 
 @pytest.mark.parametrize("option", [["--vars", "full_rebuild: true"], ["--full-refresh"]])

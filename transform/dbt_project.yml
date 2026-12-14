@@ -12,10 +12,13 @@ vars:
   # The file that ingestion uses, so coordinates and weights have a single source.
   weather_points_csv: "{{ env_var('WEATHER_POINTS_CSV', '../ingestion/src/eurogrid_ingestion/open_meteo/weather_points.csv') }}"
 
-  # A normal run computes this many days again. It must cover the longest trailing window that the
-  # schedules fetch again (10 days, ADR 0006).
+  # What a run computes again (macros/run_window.sql). Dagster sets the first two to the days that
+  # changed in bronze. Without them, a run covers the last `lookback_days`, which must include the
+  # longest trailing window that the schedules fetch again (10 days, ADR 0006).
+  start_day: null
+  end_day: null
   lookback_days: 14
-  # Compute the whole history again, for example after a backfill of older days.
+  # Compute the whole history again, for example after changing a weight.
   full_rebuild: false
 
 models:
@@ -25,6 +28,6 @@ models:
       +incremental_strategy: delete+insert
       +on_schema_change: fail
       # dbt cannot rebuild a table by renaming on our Iceberg catalog (ADR 0007), so
-      # --full-refresh is handled by empty_before_rebuild instead.
+      # --full-refresh is handled by delete_window instead.
       +full_refresh: false
-      +pre-hook: "{{ empty_before_rebuild() }}"
+      +pre-hook: "{{ delete_window() }}"

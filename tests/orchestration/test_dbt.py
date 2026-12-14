@@ -1,3 +1,8 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import duckdb
+import pytest
 from dagster import (
     AssetKey,
     AssetMaterialization,
@@ -5,9 +10,12 @@ from dagster import (
     DagsterInstance,
     DefaultSensorStatus,
     evaluate_automation_conditions,
+    materialize,
 )
-from eurogrid_orchestration.dbt import AUTOMATION, dbt_models
+from dagster_dbt import DbtCliResource
+from eurogrid_orchestration.dbt import AUTOMATION, DBT_PROJECT, dbt_models
 from eurogrid_orchestration.definitions import defs
+from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
 
 BRONZE = AssetKey(["bronze", "weather_observed"])
 SILVER = AssetKey(["silver", "weather_observed_hourly"])
@@ -27,19 +35,41 @@ def test_data_tests_become_asset_checks() -> None:
     assert any(name.startswith("unique_rows") for name in names)
 
 
-def test_a_model_is_built_once_after_its_bronze_table_changes() -> None:
+def test_changed_bronze_days_are_rebuilt_once() -> None:
     assert AUTOMATION.default_status == DefaultSensorStatus.RUNNING
     instance = DagsterInstance.ephemeral()
-    selection = AssetSelection.assets(SILVER, SILVER_FORECAST)
-    for key in (SILVER, SILVER_FORECAST):
-        instance.report_runless_asset_event(AssetMaterialization(key))
-    before = evaluate_automation_conditions(defs, instance, selection)
+    models = AssetSelection.assets(SILVER, SILVER_FORECAST)
+    before = evaluate_automation_conditions(defs, instance, models)
     assert before.total_requested == 0
 
-    instance.report_runless_asset_event(AssetMaterialization(BRONZE, partition="2026-12-01"))
+    instance.report_runless_asset_event(AssetMaterialization(BRONZE, partition="2026-06-10"))
 
-    after = evaluate_automation_conditions(defs, instance, selection, cursor=before.cursor)
-    assert after.total_requested == 1
-    assert after.get_num_requested(SILVER) == 1
-    again = evaluate_automation_conditions(defs, instance, selection, cursor=after.cursor)
+    after = evaluate_automation_conditions(defs, instance, models, cursor=before.cursor)
+    # The last hour of the 9th needs the first reading of the 10th.
+    assert after.get_requested_partitions(SILVER) == {"2026-06-09", "2026-06-10"}
+    assert after.get_num_requested(SILVER_FORECAST) == 0
+    again = evaluate_automation_conditions(defs, instance, models, cursor=after.cursor)
     assert again.total_requested == 0
+
+
+def test_a_run_builds_its_days(lakehouse: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DBT_TARGET", "local")
+    monkeypatch.setenv("DBT_LOCAL_LAKEHOUSE", str(lakehouse))
+    today = datetime.now(UTC).date()
+    first, last = today - timedelta(days=20), today - timedelta(days=18)
+
+    result = materialize(
+        [dbt_models],
+        resources={"dbt": DbtCliResource(project_dir=DBT_PROJECT)},
+        selection=[SILVER],
+        tags={RANGE_START_TAG: str(first), RANGE_END_TAG: str(last)},
+    )
+
+    assert result.success
+    with duckdb.connect(str(lakehouse)) as db:
+        db.execute("set TimeZone = 'UTC'")
+        built = db.execute("""
+            select min(ts_utc)::date, max(ts_utc)::date, count(*)
+            from silver.weather_observed_hourly
+        """).fetchall()
+    assert built == [(first, last, 3 * 24 * 7)]

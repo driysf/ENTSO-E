@@ -46,20 +46,33 @@ This does not weaken the leakage rule of ADR 0005. The latest reading used for d
 lead 2 predicted that 48 hours earlier, 12 hours before the auction closes.
 
 ## How the tables are built
-**Incremental, `delete+insert`.** A run computes the last 14 days again (`lookback_days`), which covers the 10 days
-that the daily schedules fetch again. After a backfill of older days, rebuild everything:
+**Every run replaces a window of days.** It deletes the window and inserts the new rows in one transaction, so readers
+never see a gap, and hours that bronze no longer has disappear. The window is, in this order:
+
+| Window | When |
+|---|---|
+| `start_day` to `end_day` (UTC, both included) | Dagster sets them to the days that changed in bronze |
+| Everything | First run, `full_rebuild: true`, or `--full-refresh` |
+| The last 14 days (`lookback_days`) | Any other run, such as a plain `make dbt-build` |
+
+14 days cover the 10 days that the daily schedules fetch again. The models use dbt's `delete+insert` strategy, and a
+pre-hook does the deleting, because the strategy alone only deletes the keys it inserts. The tables are small (about
+120,000 and 240,000 rows), so they are not partitioned in Iceberg.
+
+**Dagster rebuilds exactly the days that changed**, through `dagster-dbt`. The silver assets have daily partitions, and
+silver day D depends on the bronze days D and D+1, because the first reading of D+1 closes the last hour of D. So when
+bronze day D is loaded or corrected, however old it is, silver rebuilds D-1 and D. A run covers one range of
+consecutive days. Dagster waits until no run or backfill is writing to those bronze days.
+
+- This is on by default, unlike the schedules, because it calls no outside service.
+- Missing bronze days do not block a build: the newest day always lacks the one after it.
+- A failed data test fails the run, but the new rows are already in the table by then.
+
+After changing a weight or a model, rebuild everything: materialize all partitions in Dagster, or run
 
 ```bash
 make dbt-build ARGS="--vars 'full_rebuild: true'"
 ```
-
-A rebuild empties the table and fills it in the same transaction, so readers never see it empty. `--full-refresh`
-does the same. The tables are small (about 120,000 and 240,000 rows), so they are not partitioned.
-
-**Dagster builds a table when its bronze table has changed**, through `dagster-dbt`. It waits until no run or backfill
-is writing to the bronze table. This is on by default, unlike the schedules, because it calls no outside service.
-Missing bronze days do not block a build: ERA5 is late, so the newest days are always missing. A failed data test
-fails the run, but the new rows are already in the table by then.
 
 **dbt cannot rebuild tables the usual way here.** For a `table` model or a full refresh, dbt creates a new table and
 renames it. DuckDB cannot do that on an Iceberg REST catalog. What we tried on 2026-12-14, with duckdb 2.0.1:
@@ -78,7 +91,7 @@ Upstream issues, both open:
 
 Because the behaviour depends on both versions, they are **pinned**: `dbt-duckdb==1.11.1` and `duckdb==2.0.1`. The
 DuckDB extensions are downloaded when the image is built. Once a release supports `CREATE OR REPLACE`, normal `table`
-models become possible, and the pins and the pre-hook can go.
+models become possible, and the pins can go.
 
 **Changing the columns of a table** makes the next run fail on purpose (`on_schema_change: fail`). Drop the table
 and run again. Nothing is lost, because silver can always be computed from bronze.
@@ -87,7 +100,8 @@ and run again. Nothing is lost, because silver can always be computed from bronz
 - dbt unit tests cover the weighting, the hour shift, gaps and missing points.
 - Data tests check unique keys, nulls, plausible ranges, and **completeness**: 24 rows per zone and UTC day, from
   the first to the last day in bronze. The last 2 days are left out. Gaps fail, including missing days and zones.
-  So do older days that were loaded after the first run, until you rebuild.
+  A run for a range of days only checks those days, because others may still be waiting for their turn. Run
+  `make dbt-build` to check the whole history.
 - The completeness test looks for holes, not for old data: if ingestion stops, it keeps passing. Alerts on stale data
   are part of Phase 2.
 
