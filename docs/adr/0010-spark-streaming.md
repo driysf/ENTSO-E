@@ -56,6 +56,19 @@ and tables.
 Its arrival time is the `sent_at` header, because the broker's time says nothing about a simulated past. Live data must
 not do this: there, `sent_at` comes from the device whose clock we are checking.
 
+**A replay is what arrives during its period.** The simulator does not send readings that would arrive after the end,
+just as a system watching that period would not have them yet. So every row of a replay has its arrival time in the
+period, and `make replay` can make itself repeatable:
+
+1. Empty the replay topics. Offsets keep counting, so none is used twice.
+2. Delete the rows that arrived in the period from the three replay tables.
+3. Simulate the period.
+4. Let Spark read the topic once, with a new checkpoint, and stop. An old checkpoint would carry the watermark of an
+   earlier, later replay, and every event would look late.
+
+Each replay starts with estimated registers. Where two replays meet, registers jump, which silver will see as counter
+resets. Replay one long period rather than many short ones.
+
 ## One application, four queries
 Each destination has its own query and checkpoint: three Iceberg tables and the dead-letter topic. Iceberg's streaming
 sink stores the number of the batch in the table, so a batch that is repeated after a crash is not written twice. One

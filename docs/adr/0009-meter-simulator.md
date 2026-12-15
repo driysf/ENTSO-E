@@ -31,7 +31,8 @@ Italy. Simplification: panels lie flat, so winter output is too low compared wit
 | `live` (default) | Now | Forecast, lead 1 |
 | `replay` | A past period, at any speed | Observed (ERA5) |
 
-A replay writes to its own topic, see [ADR 0010](0010-spark-streaming.md).
+A replay writes to its own topic, and stops at the end of its period without sending the backlog that would arrive
+later. See [ADR 0010](0010-spark-streaming.md).
 
 Live cannot use observed weather, because ERA5 is about six days late. We did not shift old weather to today's dates:
 that would break the link with the prices and the load of the same day. Hours without weather get a typical sky, and the

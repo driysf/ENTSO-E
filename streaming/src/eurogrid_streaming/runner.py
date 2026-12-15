@@ -121,8 +121,8 @@ class Runner:
             simulated = min(target, simulated + REPLAY_STEP_S)
             for delivery in simulation.advance(simulated):
                 self._publisher.send(delivery)
-        for delivery in simulation.drain():
-            self._publisher.send(delivery)
+        # What would arrive after the end is not part of the replay. Otherwise a replay of the next
+        # period would delete it again, because it arrived during that period.
         self._publisher.flush()
         seconds = time.monotonic() - began
         log.info("Replay took %.1f s, %.0f events/s", seconds, self._publisher.sent / seconds)

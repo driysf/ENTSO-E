@@ -129,8 +129,17 @@ def test_devices_are_registered_once(catalog: Catalog) -> None:
 def test_a_replay_follows_the_observed_weather_and_can_be_repeated(lakehouse: Catalog) -> None:
     first, second = replay(lakehouse, FaultRates()), replay(lakehouse, FaultRates())
 
-    assert first.sent >= 20 * 60
+    # Readings sent in the last seconds would arrive after the end.
+    assert first.sent >= 0.99 * 20 * 60
     assert [d.value for d in first.deliveries] == [d.value for d in second.deliveries]
+
+
+def test_a_replay_is_what_arrives_during_its_period(lakehouse: Catalog) -> None:
+    rates = FaultRates(**{**vars(NO_FAULTS), "late": 0.5})
+
+    deliveries = replay(lakehouse, rates).deliveries
+
+    assert {delivery.send_at // 600 for delivery in deliveries} == {START // 600}
 
 
 def test_live_uses_the_forecast_and_replay_the_observations(

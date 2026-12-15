@@ -85,13 +85,16 @@ docker exec eurogrid-kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic meter-readings
 ```
 
-To simulate a past period with the weather that was observed, at 60 times the normal speed:
+To simulate a past period with the weather that was observed, and store it in `bronze.meter_readings_replay` and the
+quarantine and rejected tables next to it:
 
 ```bash
-make replay START=2026-06-01 END=2026-06-02 SPEED=60
+make replay START=2026-06-01 END=2026-06-02
 ```
 
-The events go to a topic of their own, `meter-readings-replay`, so a replay can run next to the live simulator.
+A replay has its own topic and tables, so it can run next to the live simulator. Replaying a period again replaces it.
+Two hours of 1,000 devices take about two minutes. `SPEED=60` sends the events at 60 times the normal speed instead,
+to watch them arrive in the topic `meter-readings-replay`.
 
 Settings are in `.env`.
 

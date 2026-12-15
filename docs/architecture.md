@@ -85,3 +85,4 @@ Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simu
 | `kafka-topics` | One-shot: creates the topics |
 | `simulator` | Smart meters and PV inverters. Started by `make stream` |
 | `bronze-stream` | Spark job from Kafka to Iceberg bronze. Started by `make stream` |
+| `replay` | Simulates a past period and stores it with Spark, then stops. Started by `make replay` |

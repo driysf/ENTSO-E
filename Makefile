@@ -58,10 +58,11 @@ stream: up ## Start the local stack, Kafka and the meter simulator
 stream-down: ## Stop Kafka and the simulator, leave the rest running (data is kept)
 	$(COMPOSE) rm --stop --force $(STREAMING)
 
-SPEED ?= 60
-replay: ## Simulate a past period, next to the live one (START=2026-06-01 END=2026-06-02 SPEED=60, 0 = no limit)
-	$(COMPOSE) run --rm --build -e SIM_MODE=replay -e SIM_REPLAY_START=$(START) -e SIM_REPLAY_END=$(END) \
-		-e SIM_REPLAY_SPEED=$(SPEED) simulator
+SPEED ?= 0
+replay: ## Simulate a past period into the replay tables (START=2026-06-01 END=2026-06-02, SPEED=0 = no limit)
+	$(COMPOSE) build bronze-stream
+	$(COMPOSE) --profile streaming --profile replay run --rm -e SIM_MODE=replay -e SIM_REPLAY_START=$(START) \
+		-e SIM_REPLAY_END=$(END) -e SIM_REPLAY_SPEED=$(SPEED) replay
 
 stream-smoke: ## Write to and read from the running Kafka
 	$(COMPOSE) run --rm --build smoke pytest -m streaming
