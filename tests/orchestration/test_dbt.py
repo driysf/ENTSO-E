@@ -28,6 +28,7 @@ def test_models_depend_on_the_bronze_assets() -> None:
     for silver, bronze in [
         ("day_ahead_prices_15min", "day_ahead_prices"),
         ("actual_load_15min", "actual_load"),
+        ("generation_15min", "generation_per_type"),
     ]:
         assert dbt_models.asset_deps[AssetKey(["silver", silver])] == {AssetKey(["bronze", bronze])}
 

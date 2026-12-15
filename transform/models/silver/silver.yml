@@ -172,3 +172,40 @@ models:
           Below a quarter of the zone's median load over the 28 days before (`suspect_load_ratio`). Kept, but marked
           so that analyses and the forecast can leave it out (ADR 0011).
         data_tests: [not_null]
+
+  - name: generation_15min
+    description: >
+      Generation and consumption per zone, ENTSO-E production type and UTC quarter-hour. A type that reported
+      nothing in a quarter-hour has no row.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc, production_type] }
+      - complete_quarters:
+          arguments: { bronze: "source('bronze', 'generation_per_type')", dataset: generation_per_type }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the quarter-hour.
+        data_tests: [not_null]
+      - name: production_type
+        description: ENTSO-E code, such as B16 for solar (reference/production_types.csv).
+        data_tests:
+          - not_null
+          - relationships:
+              arguments: { to: ref('production_types'), field: code }
+      - name: generation_mw
+        description: Mean output over the quarter-hour, in MW.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 30000 }
+      - name: consumption_mw
+        description: >
+          Mean consumption over the quarter-hour, in MW: pumping for storage, the plant's own use for other types.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 30000 }

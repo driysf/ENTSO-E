@@ -36,3 +36,19 @@ unit_tests:
         - {zone: IT_NORTH, ts_utc: "2026-06-01 00:00:00+00", load_mw: 1000, load_suspect: false}
         - {zone: IT_NORTH, ts_utc: "2026-06-01 00:15:00+00", load_mw: 1000, load_suspect: false}
         - {zone: IT_NORTH, ts_utc: "2026-06-01 00:30:00+00", load_mw: 200, load_suspect: true}
+
+  - name: generation_and_consumption_become_columns
+    description: Pumped storage generates in one quarter-hour and pumps in the next; solar only generates.
+    model: generation_15min
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: source('bronze', 'generation_per_type')
+        rows:
+          - {zone: IT_SICILY, ts_utc: "2026-06-01 00:00:00+00", production_type: B10, direction: generation, quantity_mw: 120}
+          - {zone: IT_SICILY, ts_utc: "2026-06-01 00:15:00+00", production_type: B10, direction: consumption, quantity_mw: 80}
+          - {zone: IT_SICILY, ts_utc: "2026-06-01 00:00:00+00", production_type: B16, direction: generation, quantity_mw: 5}
+    expect:
+      rows:
+        - {zone: IT_SICILY, ts_utc: "2026-06-01 00:00:00+00", production_type: B10, generation_mw: 120, consumption_mw: 0}
+        - {zone: IT_SICILY, ts_utc: "2026-06-01 00:15:00+00", production_type: B10, generation_mw: 0, consumption_mw: 80}
+        - {zone: IT_SICILY, ts_utc: "2026-06-01 00:00:00+00", production_type: B16, generation_mw: 5, consumption_mw: 0}
