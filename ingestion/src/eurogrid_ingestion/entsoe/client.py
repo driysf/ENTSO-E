@@ -8,15 +8,24 @@ import httpx
 from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe import parser
 from eurogrid_ingestion.entsoe.models import SOURCE, DocumentType
-from eurogrid_ingestion.http import ApiError, HttpFetcher
+from eurogrid_ingestion.http import ApiError, HttpFetcher, excerpt
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 
 API_URL = "https://web-api.tp.entsoe.eu/api"
+REQUESTS_PER_MINUTE = 200  # ENTSO-E blocks a token that sends more than 400 in a minute
+
+
+class TokenBlockedError(ApiError):
+    """ENTSO-E blocked the token for sending too many requests. Retrying only prolongs it."""
 
 
 class EntsoeClient:
-    """Fetches one zone per request, and lands the response unparsed."""
+    """Fetches one zone per request, and lands the responses that hold data, unparsed.
+
+    Errors and "no matching data" answers are not landed, so that a rebuild from the landing
+    area only ever reads data. Errors are raised with an excerpt of the body instead.
+    """
 
     def __init__(
         self,
@@ -39,7 +48,7 @@ class EntsoeClient:
             "periodStart": f"{days.start:%Y%m%d%H%M}",
             "periodEnd": f"{days.end:%Y%m%d%H%M}",
         }
-        body = self._get(params)
+        body, has_data = self._get(params)
         raw = RawResponse(
             source=SOURCE,
             dataset=document_type.value,
@@ -49,18 +58,33 @@ class EntsoeClient:
             fetched_at=self._now(),
             body=body,
         )
-        self._landing.save(raw)
+        if has_data:
+            self._landing.save(raw)
         return raw
 
-    def _get(self, params: dict[str, str]) -> bytes:
-        response = self._http.get(API_URL, {**params, "securityToken": self._token})
+    def _get(self, params: dict[str, str]) -> tuple[bytes, bool]:
+        """Return the body, and whether it holds data rather than "no matching data"."""
+        try:
+            response = self._http.get(API_URL, {**params, "securityToken": self._token})
+        except ApiError as error:  # retries exhausted: the message holds an excerpt of the body
+            raise ApiError(self._redact(f"ENTSO-E kept failing: {error}")) from None
+        status = response.status_code
+        if status == httpx.codes.TOO_MANY_REQUESTS:
+            raise TokenBlockedError(
+                "ENTSO-E blocked the token (HTTP 429): it allows 400 requests a minute per token "
+                "and unblocks it after about 10 minutes. Stopped without retrying; run again "
+                "later, and check that nothing else uses the same token."
+            )
         reason = parser.rejection_reason(response.content)
         if reason is not None and parser.is_no_data(reason):
-            return response.content
-        if reason is not None or response.status_code != httpx.codes.OK:
-            detail = (reason or "no reason given").replace(self._token, "***")
-            raise ApiError(f"ENTSO-E answered HTTP {response.status_code}: {detail}")
-        return response.content
+            return response.content, False
+        if reason is not None or status != httpx.codes.OK:
+            detail = reason or excerpt(response.content)
+            raise ApiError(self._redact(f"ENTSO-E answered HTTP {status}: {detail}"))
+        return response.content, True
+
+    def _redact(self, message: str) -> str:
+        return message.replace(self._token, "***")
 
 
 def _dataset_params(document_type: DocumentType, zone: Zone) -> dict[str, str]:

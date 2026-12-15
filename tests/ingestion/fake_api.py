@@ -17,5 +17,12 @@ class FakeApi:
             raise response
         return response
 
-    def fetcher(self) -> HttpFetcher:
-        return HttpFetcher(transport=httpx.MockTransport(self), sleep=self.sleeps.append)
+    def fetcher(
+        self, *, requests_per_minute: int = 60, retry_too_many_requests: bool = True
+    ) -> HttpFetcher:
+        return HttpFetcher(
+            transport=httpx.MockTransport(self),
+            sleep=self.sleeps.append,
+            requests_per_minute=requests_per_minute,
+            retry_too_many_requests=retry_too_many_requests,
+        )

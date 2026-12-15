@@ -7,7 +7,7 @@ from pathlib import Path
 import httpx
 import pytest
 from eurogrid_ingestion.days import DayRange
-from eurogrid_ingestion.entsoe.client import EntsoeClient
+from eurogrid_ingestion.entsoe.client import EntsoeClient, TokenBlockedError
 from eurogrid_ingestion.entsoe.models import DocumentType
 from eurogrid_ingestion.http import MAX_ATTEMPTS, ApiError, HttpFetcher
 from eurogrid_ingestion.landing import LandingArea
@@ -25,7 +25,8 @@ LOAD = DocumentType.ACTUAL_LOAD
 
 
 def client(api: FakeApi, landing: LandingArea) -> EntsoeClient:
-    return EntsoeClient(TOKEN, landing, api.fetcher(), now=lambda: FETCHED_AT)
+    fetcher = api.fetcher(retry_too_many_requests=False)  # as the Dagster resource sets it up
+    return EntsoeClient(TOKEN, landing, fetcher, now=lambda: FETCHED_AT)
 
 
 def test_each_dataset_sends_its_own_query(landing: LandingArea) -> None:
@@ -66,12 +67,40 @@ def test_the_response_is_landed_even_if_it_makes_no_sense(landing: LandingArea) 
 
 
 @pytest.mark.parametrize("status", [200, 400])
-def test_no_data_is_not_an_error_whatever_the_status(
+def test_no_data_is_not_an_error_and_is_not_landed(
     landing: LandingArea, xml: Xml, status: int
 ) -> None:
     api = FakeApi(httpx.Response(status, content=xml("no_data")))
 
     assert client(api, landing).fetch(LOAD, ZONE, DAY).body == xml("no_data")
+    # A rebuild must never pick "no data" over an older response that has data.
+    assert landing.latest("entsoe", "A65", ZONE, DAY) == []
+
+
+def test_a_blocked_token_stops_without_a_retry(landing: LandingArea) -> None:
+    api = FakeApi(httpx.Response(429, content=b"Too many requests"))
+
+    with pytest.raises(TokenBlockedError, match=r"blocked the token .* about 10 minutes"):
+        client(api, landing).fetch(LOAD, ZONE, DAY)
+    assert len(api.requests) == 1
+    assert landing.latest("entsoe", "A65", ZONE, DAY) == []
+
+
+def test_a_gateway_timeout_is_retried_then_reported_with_its_body(landing: LandingArea) -> None:
+    body = b'{"uuAppErrorMap":{"message":"Unable to access service within time limit."}}'
+    api = FakeApi(*[httpx.Response(599, content=body) for _ in range(MAX_ATTEMPTS)])
+
+    with pytest.raises(ApiError, match=r"kept failing: HTTP 599: .*Unable to access service"):
+        client(api, landing).fetch(LOAD, ZONE, DAY)
+    assert len(api.requests) == MAX_ATTEMPTS
+    assert landing.latest("entsoe", "A65", ZONE, DAY) == []
+
+
+def test_an_unexpected_error_body_is_quoted(landing: LandingArea) -> None:
+    api = FakeApi(httpx.Response(403, content=b"<html>Forbidden</html>"))
+
+    with pytest.raises(ApiError, match="HTTP 403: <html>Forbidden</html>"):
+        client(api, landing).fetch(LOAD, ZONE, DAY)
 
 
 @pytest.mark.parametrize("status", [200, 400, 401])
@@ -91,6 +120,7 @@ def test_rejections_are_errors_and_are_not_landed(
     [
         httpx.ConnectTimeout(f"https://api?securityToken={TOKEN}"),
         httpx.Response(401, content=b"<html>" + TOKEN.encode() + b"</html>"),
+        httpx.Response(503, content=b"token " + TOKEN.encode()),
         httpx.Response(
             400,
             content=b"<Acknowledgement_MarketDocument><Reason><text>bad token "
