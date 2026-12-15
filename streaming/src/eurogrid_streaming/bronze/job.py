@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from eurogrid_ingestion.catalog import CatalogSettings
+from pyiceberg.schema import Schema
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming.query import StreamingQuery
 from pyspark.sql.streaming.readwriter import DataStreamWriter
 
-from eurogrid_streaming.bronze.tables import NAMESPACE, Tables
+from eurogrid_streaming.bronze.tables import NAMESPACE, QUARANTINE, READINGS, REJECTED, Tables
 from eurogrid_streaming.bronze.transform import (
     Limits,
     accepted,
@@ -20,6 +21,7 @@ from eurogrid_streaming.bronze.transform import (
     dead_letters,
     quarantined,
     rejected,
+    require,
 )
 
 log = logging.getLogger(__name__)
@@ -54,9 +56,9 @@ class Job:
         events = check_events(self._read(spark), self.contract.read_text(encoding="utf-8"))
         tables = self.tables
         return [
-            self._to_table(accepted(events, self.limits), tables.readings),
-            self._to_table(quarantined(events, self.limits), tables.quarantine),
-            self._to_table(rejected(events), tables.rejected),
+            self._to_table(accepted(events, self.limits), tables.readings, READINGS),
+            self._to_table(quarantined(events, self.limits), tables.quarantine, QUARANTINE),
+            self._to_table(rejected(events), tables.rejected, REJECTED),
             self._to_topic(dead_letters(events), f"{self.topic}-dlq"),
         ]
 
@@ -71,11 +73,12 @@ class Job:
             .load()
         )
 
-    def _to_table(self, rows: DataFrame, table: str) -> StreamingQuery:
+    def _to_table(self, rows: DataFrame, table: str, schema: Schema) -> StreamingQuery:
+        required = (field.name for field in schema.fields if field.required)
         return (
-            self._writer(rows, table)
+            self._writer(require(rows, required), table)
             .format("iceberg")
-            # Spark does not know that our columns are never null. A null still fails the write.
+            # Spark does not know which columns are never null. `require` checks them instead.
             .option("check-nullability", "false")
             .toTable(f"{CATALOG}.{NAMESPACE}.{table}")
         )

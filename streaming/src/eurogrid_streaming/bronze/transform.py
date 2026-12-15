@@ -1,5 +1,6 @@
 """What happens to the events, as functions from DataFrame to DataFrame."""
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import timedelta
 from functools import cache
@@ -148,6 +149,21 @@ def dead_letters(events: DataFrame) -> DataFrame:
             )
         ).alias("headers"),
     )
+
+
+def require(rows: DataFrame, columns: Iterable[str]) -> DataFrame:
+    """Fail the batch if one of these columns is null.
+
+    Spark cannot tell that our required columns are never null, so Iceberg's check is off. Without
+    this, a bug would write nulls into required columns.
+    """
+    checked = {
+        name: f.when(f.col(name).isNull(), f.raise_error(f"{name} is null"))
+        .otherwise(f.col(name))
+        .alias(name)
+        for name in columns
+    }
+    return rows.select(*(checked.get(name, f.col(name)) for name in rows.columns))
 
 
 def _readings(events: DataFrame, limits: Limits) -> DataFrame:

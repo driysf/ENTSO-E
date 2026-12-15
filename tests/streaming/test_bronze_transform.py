@@ -15,6 +15,7 @@ from eurogrid_streaming.bronze.transform import (
     dead_letters,
     quarantined,
     rejected,
+    require,
 )
 from pyspark.sql import DataFrame, Row, SparkSession
 from pyspark.sql import functions as f
@@ -107,6 +108,14 @@ def test_a_reading_keeps_its_values_and_origin(spark: SparkSession) -> None:
     assert (row["kafka_partition"], row["kafka_offset"]) == (3, 42)
     assert (row["power_w"], row["energy_import_wh"]) == (-1200.5, 1000)
     assert row["energy_generated_wh"] is None
+
+
+def test_a_null_in_a_required_column_fails(spark: SparkSession) -> None:
+    rows = spark.createDataFrame([("a", None), ("b", 1)], "name string, number int")
+
+    assert require(rows, ["name"]).count() == 2
+    with pytest.raises(Exception, match="number is null"):
+        require(rows, ["number"]).collect()
 
 
 def test_a_dead_letter_can_be_sent_again_and_traced(spark: SparkSession) -> None:
