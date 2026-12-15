@@ -1,9 +1,11 @@
 """Starts the queries and watches them."""
 
 import logging
+import os
 import threading
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +25,7 @@ from eurogrid_streaming.bronze.transform import (
     rejected,
     require,
 )
+from eurogrid_streaming.settings import LIVE_TOPIC, REPLAY_TOPIC
 
 log = logging.getLogger(__name__)
 
@@ -34,18 +37,53 @@ class Job:
     """Reads one topic and writes it to its tables and its dead-letter topic."""
 
     servers: str
-    topic: str
     contract: Path
     checkpoints: Path
+    topic: str = LIVE_TOPIC
+    # Names the tables, the dead-letter topic and the checkpoints. The topic's name by default.
+    name: str = ""
+    # Arrival is when the simulator sent the event, not when the broker stored it.
+    replayed: bool = False
     limits: Limits = field(default_factory=Limits)
     trigger_s: float = 60
+    # Process what is in the topic, then stop.
+    once: bool = False
     # Limits the memory that a batch needs after a long stop.
     max_events: int = 500_000
 
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] = os.environ) -> "Job":
+        """Read the settings. Empty variables keep their default."""
+
+        def read(name: str, default: str) -> str:
+            return env.get(name) or default
+
+        topic = read("SOURCE_TOPIC", LIVE_TOPIC)
+        return cls(
+            servers=env["KAFKA_BOOTSTRAP_SERVERS"],
+            contract=Path(env["CONTRACT_FILE"]),
+            checkpoints=Path(env["CHECKPOINT_DIR"]),
+            topic=topic,
+            name=read("JOB_NAME", ""),
+            replayed=topic == REPLAY_TOPIC,
+            limits=Limits(
+                ahead=timedelta(minutes=float(read("MAX_MINUTES_AHEAD", "5"))),
+                behind=timedelta(minutes=float(read("MAX_MINUTES_BEHIND", "120"))),
+            ),
+            trigger_s=float(read("TRIGGER_S", "60")),
+            once=read("ONCE", "false") == "true",
+            max_events=int(read("MAX_EVENTS_PER_BATCH", "500000")),
+        )
+
     @property
     def tables(self) -> Tables:
-        """Return the tables, named after the topic."""
-        return Tables.of(self.topic.replace("-", "_"))
+        """Return the tables."""
+        return Tables.of((self.name or self.topic).replace("-", "_"))
+
+    @property
+    def dead_letter_topic(self) -> str:
+        """Return the topic for events that break the contract."""
+        return f"{(self.name or self.topic).replace('_', '-')}-dlq"
 
     def start(self, spark: SparkSession) -> list[StreamingQuery]:
         """Start one query per destination.
@@ -53,13 +91,14 @@ class Job:
         Each has its own checkpoint, so that it can use a sink that knows which batches it has
         written. One query with several destinations could not.
         """
-        events = check_events(self._read(spark), self.contract.read_text(encoding="utf-8"))
+        schema = self.contract.read_text(encoding="utf-8")
+        events = check_events(self._read(spark), schema, replayed=self.replayed)
         tables = self.tables
         return [
             self._to_table(accepted(events, self.limits), tables.readings, READINGS),
             self._to_table(quarantined(events, self.limits), tables.quarantine, QUARANTINE),
             self._to_table(rejected(events), tables.rejected, REJECTED),
-            self._to_topic(dead_letters(events), f"{self.topic}-dlq"),
+            self._to_topic(dead_letters(events), self.dead_letter_topic),
         ]
 
     def _read(self, spark: SparkSession) -> DataFrame:
@@ -93,12 +132,14 @@ class Job:
         )
 
     def _writer(self, rows: DataFrame, name: str) -> DataStreamWriter:
-        return (
+        writer = (
             rows.writeStream.queryName(name)
             .outputMode("append")
             .option("checkpointLocation", (self.checkpoints / name).as_uri())
-            .trigger(processingTime=f"{self.trigger_s} seconds")
         )
+        if self.once:
+            return writer.trigger(availableNow=True)
+        return writer.trigger(processingTime=f"{self.trigger_s} seconds")
 
 
 def spark_session(catalog: CatalogSettings, *, cores: int, memory: str, jars: str) -> SparkSession:
@@ -133,20 +174,27 @@ def spark_session(catalog: CatalogSettings, *, cores: int, memory: str, jars: st
     return builder.getOrCreate()
 
 
-def watch(queries: Iterable[StreamingQuery], stop: threading.Event, every_s: float = 5) -> None:
-    """Report until `stop` is set. Fail as soon as one query fails, so that all are restarted."""
+def watch(
+    queries: Iterable[StreamingQuery], stop: threading.Event, *, once: bool, every_s: float = 5
+) -> None:
+    """Report until `stop` is set, or until all queries are done if they run once.
+
+    Fail as soon as one query fails, so that all are restarted.
+    """
     queries = list(queries)
     seen: dict[str, int] = {}
     while not stop.wait(every_s):
         for query in queries:
             if error := query.exception():
                 raise error
-            if not query.isActive:
+            if not query.isActive and not once:
                 raise RuntimeError(f"The query {query.name} has stopped")
             for progress in query.recentProgress:
                 if progress["batchId"] > seen.get(query.name, -1):
                     seen[query.name] = progress["batchId"]
                     _report(progress)
+        if once and not any(query.isActive for query in queries):
+            return
 
 
 def _report(progress: Any) -> None:

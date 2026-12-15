@@ -74,6 +74,23 @@ If one query fails, the whole application stops and Docker restarts it.
 - **Versions:** Spark 4.1.4, because Iceberg 1.12 has no release for Spark 4.2 or later. Spark runs inside one Python
   process (`local[2]`). The official image has Python 3.10, so we install PySpark in our own.
 
+## Proof: exactly once
+`tests/integration/test_bronze_exactly_once.py` (part of `make stream-smoke`) sends about 20,000 simulated events, with
+extra copies and broken events, to a new topic. Two jobs read it into their own tables. One runs undisturbed. The other is
+killed with `SIGKILL`, JVM included, three times while it writes.
+
+After each kill, the test makes Spark repeat a batch that Iceberg has already stored. That is the worst moment for a
+crash: between Iceberg's commit and Spark's. If the kill itself came at that moment, nothing needs to be done.
+Otherwise the test removes Spark's last commit.
+
+Both jobs must end with exactly the rows that an independent check of every message calls for, without Spark: each
+message once in the right table, and each `event_id` once in `meter_readings`. No batch number may appear twice in
+the table's snapshots.
+
+The dead-letter topic only gets *at least once*: Spark's Kafka sink cannot know which batches it has sent. The test
+checks that every broken event is there, and that repeats can be recognised by their source partition and offset. The
+rejected table has each event once.
+
 ## Topics
 
 | Topic | Partitions | Kept for |
