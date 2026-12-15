@@ -1,12 +1,17 @@
 {# The price lies within the market's harmonised limits on its delivery day (reference/price_limits.csv). #}
 {% test within_price_limits(model, column_name) %}
+with prices as (
+    select ts_utc, {{ column_name }} as price
+    from {{ model }}
+)
+
 select
-    model.ts_utc,
-    model.{{ column_name }},
+    prices.ts_utc,
+    prices.price,
     limits.min_eur_mwh,
     limits.max_eur_mwh
-from {{ model }} as model
+from prices
 asof left join {{ ref("price_limits") }} as limits
-    on model.ts_utc >= limits.valid_from_utc
-where (model.{{ column_name }} between limits.min_eur_mwh and limits.max_eur_mwh) is not true
+    on prices.ts_utc >= limits.valid_from_utc
+where (prices.price between limits.min_eur_mwh and limits.max_eur_mwh) is not true
 {% endtest %}

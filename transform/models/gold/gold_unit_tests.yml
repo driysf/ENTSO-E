@@ -1,0 +1,101 @@
+version: 2
+
+unit_tests:
+  - name: zone_hours_are_means_of_complete_quarter_hours
+    description: >
+      The first two UTC hours of 2025-10-26 are both 02:00 in Rome. The first has everything: its price and solar
+      vary by quarter-hour, waste counts half, storage is neither generation nor renewable. The second lacks a
+      quarter-hour of load and all generation, so those values are empty.
+    model: zone_hourly
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: ref('production_types')
+        format: sql
+        rows: |
+          select 'B04' as code, 'gas' as fuel_group, 0.0 as renewable_fraction, false as is_storage
+          union all select 'B16', 'solar', 1.0, false
+          union all select 'B19', 'wind', 1.0, false
+          union all select 'B17', 'waste', 0.5, false
+          union all select 'B10', 'storage', 0.0, true
+      - input: ref('day_ahead_prices_15min')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", price_eur_mwh: 10}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", price_eur_mwh: 20}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:30:00+00", price_eur_mwh: 30}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:45:00+00", price_eur_mwh: -20}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:00:00+00", price_eur_mwh: 100}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:15:00+00", price_eur_mwh: 100}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:30:00+00", price_eur_mwh: 100}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:45:00+00", price_eur_mwh: 100}
+      - input: ref('actual_load_15min')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", load_mw: 1000, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", load_mw: 1000, load_suspect: true}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:30:00+00", load_mw: 1000, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:45:00+00", load_mw: 1000, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:00:00+00", load_mw: 900, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:15:00+00", load_mw: 900, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:30:00+00", load_mw: 900, load_suspect: false}
+      - input: ref('generation_15min')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", production_type: B04, generation_mw: 400, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", production_type: B19, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", production_type: B17, generation_mw: 100, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", production_type: B16, generation_mw: 400, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", production_type: B10, generation_mw: 80, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", production_type: B04, generation_mw: 400, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", production_type: B19, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", production_type: B17, generation_mw: 100, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:15:00+00", production_type: B10, generation_mw: 0, consumption_mw: 40}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:30:00+00", production_type: B04, generation_mw: 400, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:30:00+00", production_type: B19, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:30:00+00", production_type: B17, generation_mw: 100, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:45:00+00", production_type: B04, generation_mw: 400, consumption_mw: 4}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:45:00+00", production_type: B19, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:45:00+00", production_type: B17, generation_mw: 100, consumption_mw: 0}
+      - input: ref('weather_observed_hourly')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", temperature_c: 15, wind_speed_100m_ms: 6, wind_speed_100m_cubed_m3s3: 216, shortwave_radiation_wm2: 0, cloud_cover_pct: 50}
+    expect:
+      rows:
+        # generation 400 + 200 + 100 + 400 / 4; renewable 200 + 100 / 2 + 400 / 4; residual 1000 - 200 - 100
+        - {zone: IT_SOUTH, ts_utc: "2025-10-26 00:00:00+00", ts_local: "2025-10-26 02:00:00", local_date: "2025-10-26",
+           price_quarters_present: 4, price_eur_mwh: 10, load_quarters_present: 4, load_mw: 1000, load_suspect: true,
+           generation_quarters_present: 4, generation_mw: 800, renewable_mw: 350, wind_mw: 200, solar_mw: 100,
+           storage_generation_mw: 20, storage_consumption_mw: 10, other_consumption_mw: 1,
+           renewable_share: 0.4375, renewable_share_of_load: 0.35, residual_load_mw: 700, temperature_c: 15}
+        - {zone: IT_SOUTH, ts_utc: "2025-10-26 01:00:00+00", ts_local: "2025-10-26 02:00:00", local_date: "2025-10-26",
+           price_quarters_present: 4, price_eur_mwh: 100, load_quarters_present: 3, load_mw: null, load_suspect: false,
+           generation_quarters_present: 0, generation_mw: null, renewable_mw: null, wind_mw: null, solar_mw: null,
+           storage_generation_mw: null, storage_consumption_mw: null, other_consumption_mw: null,
+           renewable_share: null, renewable_share_of_load: null, residual_load_mw: null, temperature_c: null}
+
+  - name: mix_shares_leave_storage_out
+    model: generation_mix_hourly
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: ref('production_types')
+        format: sql
+        rows: |
+          select 'B04' as code, 'gas' as fuel_group, false as is_storage
+          union all select 'B11', 'hydro', false
+          union all select 'B12', 'hydro', false
+          union all select 'B10', 'storage', true
+      - input: ref('generation_15min')
+        rows:
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", production_type: B04, generation_mw: 300, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", production_type: B11, generation_mw: 100, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", production_type: B12, generation_mw: 100, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", production_type: B10, generation_mw: 400, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:15:00+00", production_type: B04, generation_mw: 300, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:15:00+00", production_type: B11, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:15:00+00", production_type: B10, generation_mw: 0, consumption_mw: 80}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:30:00+00", production_type: B04, generation_mw: 300, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:30:00+00", production_type: B11, generation_mw: 200, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:45:00+00", production_type: B04, generation_mw: 300, consumption_mw: 0}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:45:00+00", production_type: B11, generation_mw: 200, consumption_mw: 0}
+    expect:
+      rows:
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: gas, generation_quarters_present: 4, generation_mw: 300, consumption_mw: 0, share_of_generation: 0.6}
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: hydro, generation_quarters_present: 4, generation_mw: 200, consumption_mw: 0, share_of_generation: 0.4}
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: storage, generation_quarters_present: 4, generation_mw: 100, consumption_mw: 20, share_of_generation: null}

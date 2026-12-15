@@ -1,0 +1,80 @@
+version: 2
+
+# Gold is for analysis and the forecast. ENTSO-E data may not be republished without the owners'
+# agreement (ADR 0004), so nothing here goes on a public page as it is.
+models:
+  - name: zone_hourly
+    description: >
+      Prices, load, generation and observed weather per zone and UTC hour. Values are means of the four
+      quarter-hours (MW, equal to MWh in the hour); an hour that lacks one has none (ADR 0011).
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc] }
+      - complete_days:
+          arguments: { bronze: "source('bronze', 'actual_load')" }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the hour.
+        data_tests: [not_null]
+      - name: ts_local
+        description: Start of the hour in Europe/Rome. Repeats once a year, on the night that clocks go back.
+      - name: local_date
+        description: The Italian calendar day, which is also the delivery day of the price.
+      - name: price_quarters_present
+        description: How many of the hour's quarter-hours have a price. The other values have their own count.
+      - name: price_eur_mwh
+        description: Mean day-ahead price of the hour.
+        data_tests:
+          - within_price_limits:
+              config: { where: "price_eur_mwh is not null" }
+      - name: load_mw
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 60000 }
+              config: { where: "load_mw is not null" }
+      - name: load_suspect
+        description: A quarter-hour of the hour has suspect load (silver actual_load_15min). Leave it out of analyses.
+        data_tests: [not_null]
+      - name: generation_mw
+        description: Generation of all types except storage.
+      - name: renewable_mw
+        description: Generation weighted by the renewable fraction of each type (half of waste).
+      - name: storage_generation_mw
+        description: Output of pumped and other storage, which gives back energy generated before.
+      - name: storage_consumption_mw
+        description: Pumping and charging of storage.
+      - name: other_consumption_mw
+        description: What other plants consume, for example when idle.
+      - name: renewable_share
+        description: renewable_mw / generation_mw, the share of the zone's own generation.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 1 }
+              config: { where: "renewable_share is not null" }
+      - name: renewable_share_of_load
+        description: >
+          renewable_mw / load_mw. Differs from renewable_share because zones, and Italy, import and export.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 20 }
+              config: { where: "renewable_share_of_load is not null" }
+      - name: residual_load_mw
+        description: Load minus wind and solar, what the other plants and imports must cover.
+
+  - name: generation_mix_hourly
+    description: Generation per zone, UTC hour and fuel group, with its share of the zone's generation.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc, fuel_group] }
+    columns:
+      - name: fuel_group
+        description: The fuel_group of reference/production_types.csv.
+        data_tests: [not_null]
+      - name: share_of_generation
+        description: Share of the generation without storage; empty for storage.

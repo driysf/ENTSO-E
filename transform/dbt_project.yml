@@ -40,5 +40,12 @@ models:
       # --full-refresh is handled by delete_window instead.
       +full_refresh: false
       +pre-hook: "{{ delete_window() }}"
+    gold:
+      +schema: gold
+      +materialized: incremental
+      +incremental_strategy: delete+insert
+      +on_schema_change: fail
+      +full_refresh: false
+      +pre-hook: "{{ delete_window() }}"
     reference:
       +materialized: ephemeral

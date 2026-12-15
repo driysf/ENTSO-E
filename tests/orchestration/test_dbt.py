@@ -33,6 +33,19 @@ def test_models_depend_on_the_bronze_assets() -> None:
         assert dbt_models.asset_deps[AssetKey(["silver", silver])] == {AssetKey(["bronze", bronze])}
 
 
+def test_gold_depends_on_silver() -> None:
+    silver = {
+        AssetKey(["silver", name])
+        for name in [
+            "day_ahead_prices_15min",
+            "actual_load_15min",
+            "generation_15min",
+            "weather_observed_hourly",
+        ]
+    }
+    assert dbt_models.asset_deps[AssetKey(["gold", "zone_hourly"])] == silver
+
+
 def test_reference_tables_are_not_assets() -> None:
     assert all(key.path[0] in {"silver", "gold"} for key in dbt_models.keys)
     assert AssetKey(["silver", "production_types"]) not in dbt_models.keys
