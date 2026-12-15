@@ -1,4 +1,4 @@
-"""Iceberg maintenance with Spark: compaction, manifest rewrites and snapshot expiry.
+"""Iceberg maintenance with Spark: compaction, manifest rewrites, snapshot expiry, orphan files.
 
 PyIceberg cannot compact, so each run starts Spark inside its own process and stops it at the end.
 """
@@ -27,6 +27,9 @@ STREAMING = Tables.of("meter_readings")
 # Longer than Kafka keeps events (2 days). After a crash, the streaming job looks for its last
 # batch in the snapshots, and it can only repeat batches whose events are still in Kafka.
 KEEP_SNAPSHOTS = timedelta(days=3)
+# Files that no snapshot uses, left by writes that failed. A write in progress has not committed its
+# files yet either, so only files older than any write could take are removed.
+KEEP_ORPHAN_FILES = KEEP_SNAPSHOTS
 COMPACTION_OPTIONS = {
     "min-input-files": "5",
     # Apply rows deleted by silver rebuilds, and drop delete files that no longer apply to any file.
@@ -66,6 +69,20 @@ def expire_snapshots(session: SparkSession, table: str, older_than: datetime) ->
     return _call(session, "expire_snapshots", arguments)
 
 
+def remove_orphan_files(
+    session: SparkSession, table: str, older_than: datetime, *, dry_run: bool = False
+) -> dict[str, Any]:
+    """Delete the files in the table's location that no snapshot or metadata file refers to."""
+    moment = older_than.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    # Listed with Iceberg's S3 client: Spark has no Hadoop file system for s3://.
+    arguments = (
+        f"table => '{table}', older_than => TIMESTAMP '{moment}', dry_run => {dry_run}, "
+        "prefix_listing => true"
+    )
+    rows = session.sql(f"CALL {CATALOG}.system.remove_orphan_files({arguments})").collect()
+    return {"orphan_files": len(rows), "dry_run": dry_run}
+
+
 def _call(session: SparkSession, procedure: str, arguments: str) -> dict[str, Any]:
     rows = session.sql(f"CALL {CATALOG}.system.{procedure}({arguments})").collect()
     return rows[0].asDict() if rows else {}
@@ -94,13 +111,15 @@ def compact_streaming_tables(context: OpExecutionContext) -> None:
 # The pool of the dbt models: silver tables are never compacted while dbt writes them.
 @op(pool="dbt")
 def maintain_all_tables(context: OpExecutionContext) -> None:
-    """Compact every table, merge its manifests and expire its old snapshots."""
-    older_than = datetime.now(UTC) - KEEP_SNAPSHOTS
+    """Compact every table, merge its manifests, expire old snapshots and remove orphan files."""
+    now = datetime.now(UTC)
     with spark() as session:
         for table in all_tables(connect(CatalogSettings.from_env())):
             context.log.info(f"{table}: {compact(session, table)}")
             context.log.info(f"{table}: {rewrite_manifests(session, table)}")
-            context.log.info(f"{table}: {expire_snapshots(session, table, older_than)}")
+            context.log.info(f"{table}: {expire_snapshots(session, table, now - KEEP_SNAPSHOTS)}")
+            orphans = remove_orphan_files(session, table, now - KEEP_ORPHAN_FILES)
+            context.log.info(f"{table}: {orphans}")
 
 
 @job
@@ -111,7 +130,7 @@ def compact_streaming() -> None:
 
 @job
 def maintain_lakehouse() -> None:
-    """Daily: compact all tables and expire old snapshots."""
+    """Daily: compact all tables, expire old snapshots and remove orphan files."""
     maintain_all_tables()
 
 

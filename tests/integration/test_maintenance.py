@@ -2,18 +2,21 @@
 
 import uuid
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pyarrow as pa
 import pytest
 from eurogrid_ingestion.catalog import CatalogSettings, connect
 from eurogrid_orchestration.maintenance import (
+    KEEP_ORPHAN_FILES,
     all_tables,
     compact,
     expire_snapshots,
+    remove_orphan_files,
     rewrite_manifests,
     spark,
 )
+from eurogrid_streaming.bronze.job import CATALOG
 from pyiceberg.catalog import Catalog
 from pyiceberg.table import Table
 from pyspark.sql import SparkSession
@@ -74,3 +77,41 @@ def test_maintenance_merges_files_and_deletes_old_ones(
     # The ten written, and the first one as it was before the delete rewrote it.
     assert expired["deleted_data_files_count"] == 11
     assert not any(table.io.new_input(path).exists() for path in files_before)
+
+
+def test_orphan_files_are_removed_and_used_files_kept(session: SparkSession, table: Table) -> None:
+    name, before = ".".join(table.name()), numbers(table)
+    orphan = f"{table.location()}/data/left-by-a-failed-write.parquet"
+    with table.io.new_output(orphan).create() as file:
+        file.write(b"not referenced by any snapshot")
+
+    # A file younger than the limit may belong to a write in progress.
+    kept = remove_orphan_files(session, name, datetime.now(UTC) - KEEP_ORPHAN_FILES)
+    assert kept == {"orphan_files": 0, "dry_run": False}
+    assert table.io.new_input(orphan).exists()
+
+    # The procedure refuses limits under 24 hours, so call the action behind it directly.
+    later = datetime.now(UTC) + timedelta(minutes=1)
+    removed = delete_orphans_with_action(session, name, later)
+    assert removed == [orphan]
+    assert not table.io.new_input(orphan).exists()
+    assert numbers(table) == before
+
+
+def delete_orphans_with_action(
+    session: SparkSession, table: str, older_than: datetime
+) -> list[str]:
+    """What the procedure does, with the same S3 listing, but without its 24-hour minimum."""
+    jvm = session.sparkContext._jvm
+    assert jvm is not None
+    iceberg = jvm.org.apache.iceberg.spark.Spark3Util.loadIcebergTable(
+        session._jsparkSession, f"{CATALOG}.{table}"
+    )
+    action = jvm.org.apache.iceberg.spark.actions.SparkActions.get(session._jsparkSession)
+    result = (
+        action.deleteOrphanFiles(iceberg)
+        .usePrefixListing(True)
+        .olderThan(int(older_than.timestamp() * 1000))
+        .execute()
+    )
+    return [str(location) for location in result.orphanFileLocations()]

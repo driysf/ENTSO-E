@@ -110,7 +110,7 @@ A commit every minute leaves many small files, manifests and snapshots. Two Dags
 | Job | When | What |
 |---|---|---|
 | `compact_streaming` | Hourly, at :20 | Compacts the three live streaming tables |
-| `maintain_lakehouse` | Daily, 03:00 UTC | Compacts every table, merges manifests, expires snapshots older than 3 days |
+| `maintain_lakehouse` | Daily, 03:00 UTC | Compacts every table, merges manifests, expires snapshots older than 3 days, removes orphan files older than 3 days |
 
 - **Spark runs inside the Dagster run.** PyIceberg cannot compact. Each run starts Spark in its own process and stops it
   at the end, so nothing uses memory between runs. Both jobs took under a minute on our data, with the Dagster
@@ -123,8 +123,11 @@ A commit every minute leaves many small files, manifests and snapshots. Two Dags
   weather loads (06:30). The hourly job only touches tables that no one else writes.
 - Compaction also applies the rows that silver rebuilds deleted. Before the first run, Iceberg counted 1.2 million
   records in `silver.weather_forecast_hourly`, which has 239,890 rows. Afterwards each silver table was one file.
-- Files left by a write that crashed are not removed (`remove_orphan_files`). They are few, and not worth the risk of
-  deleting files that a running write still needs.
+- **Orphan files older than 3 days are removed.** A write that fails after uploading its files, such as a streaming
+  batch killed mid-commit, leaves files that no snapshot uses. A write in progress has uploaded files that it has not
+  committed yet either, so only files older than any write could take are deleted: the same 3 days as the snapshots.
+  Iceberg itself refuses less than 24 hours. Spark has no Hadoop file system for `s3://` here, so the files are
+  listed with Iceberg's own S3 client (`prefix_listing`). The first run, on 2026-12-15, found none in any table.
 
 ## Measured
 On the development laptop (16 cores, Docker Desktop on WSL2), on 2026-12-15, with Spark on 2 cores.

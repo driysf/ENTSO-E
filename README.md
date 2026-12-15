@@ -101,7 +101,7 @@ ENTSO-E does not see all of Italy's generation. Compared with Terna's balance fo
 
 Wind and geothermal match Terna within 1%; solar and hydro reach about three quarters of Terna's, and bioenergy less
 than half, which lowers the shares.
-Two more schedules compact the Iceberg tables and remove old snapshots.
+Two more schedules compact the Iceberg tables and remove old snapshots and orphan files.
 
 To run dbt by hand, for example after changing a model:
 
