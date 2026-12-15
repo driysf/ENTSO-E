@@ -104,9 +104,8 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - [x] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
 - [x] Open-Meteo client (hourly weather for a few points per zone)
 - [x] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
-- [ ] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share
-      (silver weather done; ENTSO-E silver and gold next)
-- [ ] dbt tests + README with an architecture diagram
+- [x] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share
+- [x] dbt tests + README with an architecture diagram
 **Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
 
 ### Phase 2: streaming

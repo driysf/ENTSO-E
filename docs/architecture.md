@@ -39,16 +39,26 @@ Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-me
 [bronze writes](adr/0006-bronze-writes.md).
 
 ## Transformations
-dbt reads bronze and writes silver. DuckDB does the computing, and the tables are Iceberg tables in the same catalog.
-In Dagster, every dbt model is an asset with daily partitions, and every dbt test an asset check. When bronze days
-change, the silver days that depend on them are rebuilt.
+dbt reads bronze and writes silver and gold. DuckDB does the computing, and the tables are Iceberg tables in the same
+catalog. In Dagster, every dbt model is an asset with daily partitions, and every dbt test an asset check. When bronze
+days change, the silver and gold days that depend on them are rebuilt. Small reference tables (production types,
+price limits, known source gaps) are CSV files in `transform/reference`.
 
 | Silver table | One row per |
 |---|---|
 | `weather_observed_hourly` | Zone and hour |
 | `weather_forecast_hourly` | Zone, hour and lead time |
+| `day_ahead_prices_15min`, `actual_load_15min` | Zone and quarter-hour |
+| `generation_15min` | Zone, production type and quarter-hour |
 
-Details: [silver weather](adr/0007-silver-weather.md).
+| Gold table | One row per |
+|---|---|
+| `zone_hourly` | Zone and hour: price, load, generation, renewable shares, residual load, weather |
+| `generation_mix_hourly` | Zone, hour and fuel group |
+| `national_hourly` | Hour, for Italy, with a load-weighted price proxy |
+| `price_vs_renewable_share` | Zone or Italy, month and tenth of the renewable share |
+
+Details: [silver weather](adr/0007-silver-weather.md), [ENTSO-E silver and gold](adr/0011-entsoe-silver-gold.md).
 
 ## Streaming
 ```mermaid

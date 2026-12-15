@@ -4,10 +4,21 @@
 
 An open-source data platform for European electricity-market data, starting with the Italian bidding zones.
 
-**Status:** Phases 1 and 2 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone
-and hour. Readings of simulated smart meters flow through Kafka
-and Spark into bronze. ENTSO-E prices, load and generation flow into bronze, verified against the real API
-(ADR 0004); their silver models come next.
+**Status:** Phase 1 done, Phase 2 in progress. ENTSO-E prices, load and generation and Open-Meteo weather flow from
+the APIs through bronze and silver to hourly gold tables per zone and for Italy, since 2025-01-01. Readings of
+simulated smart meters flow through Kafka and Spark into bronze.
+
+```mermaid
+flowchart LR
+    entsoe[ENTSO-E API] --> dagster[Dagster assets]
+    meteo[Open-Meteo API] --> dagster
+    dagster --> bronze[(Iceberg bronze)]
+    sim[meter simulator] --> kafka[Kafka] --> spark[Spark Structured Streaming] --> bronze
+    bronze --> dbt[dbt + DuckDB] --> silver[(silver: 15 min, hourly weather)] --> gold[(gold: hourly per zone and Italy)]
+```
+
+Iceberg tables live in SeaweedFS (S3) behind the Lakekeeper catalog; [architecture](docs/architecture.md) has the
+details.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -69,7 +80,27 @@ runs while there is no token. ENTSO-E allows 400 requests a minute per token and
 beyond that: a run stops at once if that happens, and can simply be started again later. Runs that fail for
 other reasons, such as an ENTSO-E outage, are tried again twice, 15 minutes apart.
 
-Silver follows by itself: within a minute after bronze days change, Dagster rebuilds and tests exactly those days.
+Silver and gold follow by themselves: within a minute after bronze days change, Dagster rebuilds and tests exactly
+the days that depend on them.
+
+### What the gold tables hold
+`gold.zone_hourly` has, per zone and hour, the day-ahead price, load, generation, renewable shares, residual load
+(load minus wind and solar) and observed weather; `gold.national_hourly` adds the zones up for Italy, with a
+load-weighted **price proxy** that is not the official PUN Index GME. Hours that lack a quarter-hour have no values,
+and hours with suspect load are marked (`load_suspect`). See [ADR 0011](docs/adr/0011-entsoe-silver-gold.md).
+
+ENTSO-E does not see all of Italy's generation. Compared with Terna's balance for 2025
+([monthly report, December 2025](https://www.rinnovabili.it/wp-content/uploads/2026/01/Rapporto_mensile_dicembre_25_8de58e4159b881a.pdf)):
+
+| 2025 | Terna | These tables |
+|---|---|---|
+| Renewable share of production | 47.7% | 43.8% |
+| Renewable share of demand (load) | 41.1% | 35.0% |
+| Demand (load), GWh | 311,324 | 277,110 |
+| Renewable production, GWh | 127,978 | 97,106 |
+
+Wind and geothermal match Terna within 1%; solar and hydro reach about three quarters of Terna's, and bioenergy less
+than half, which lowers the shares.
 Two more schedules compact the Iceberg tables and remove old snapshots.
 
 To run dbt by hand, for example after changing a model:
@@ -125,7 +156,8 @@ Settings are in `.env`.
   [ENTSO-E client](docs/adr/0004-entsoe-client.md), [weather data](docs/adr/0005-open-meteo.md),
   [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md),
   [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md),
-  [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md)
+  [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md),
+  [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md)
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,
