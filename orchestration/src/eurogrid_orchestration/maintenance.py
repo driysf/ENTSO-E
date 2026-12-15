@@ -1,0 +1,132 @@
+"""Iceberg maintenance with Spark: compaction, manifest rewrites and snapshot expiry.
+
+PyIceberg cannot compact, so each run starts Spark inside its own process and stops it at the end.
+"""
+
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from dagster import (
+    DefaultScheduleStatus,
+    OpExecutionContext,
+    ScheduleDefinition,
+    job,
+    op,
+)
+from eurogrid_ingestion.catalog import CatalogSettings, connect
+from eurogrid_streaming.bronze.job import CATALOG, spark_session
+from eurogrid_streaming.bronze.tables import NAMESPACE, Tables
+from pyiceberg.catalog import Catalog
+from pyspark.sql import SparkSession
+
+# Written every minute, so compacted every hour.
+STREAMING = Tables.of("meter_readings")
+# Longer than Kafka keeps events (2 days). After a crash, the streaming job looks for its last
+# batch in the snapshots, and it can only repeat batches whose events are still in Kafka.
+KEEP_SNAPSHOTS = timedelta(days=3)
+COMPACTION_OPTIONS = {
+    "min-input-files": "5",
+    # Apply rows deleted by silver rebuilds, and drop delete files that no longer apply to any file.
+    "delete-ratio-threshold": "0.1",
+    "remove-dangling-deletes": "true",
+    "partial-progress.enabled": "true",
+}
+
+
+@contextmanager
+def spark() -> Iterator[SparkSession]:
+    """A Spark session for the length of a run."""
+    session = spark_session(
+        CatalogSettings.from_env(), cores=2, memory="1g", jars=os.environ["SPARK_JARS"]
+    )
+    try:
+        yield session
+    finally:
+        session.stop()
+
+
+def compact(session: SparkSession, table: str) -> dict[str, Any]:
+    """Merge small files, and files with many deleted rows, into larger ones."""
+    options = ", ".join(f"'{key}', '{value}'" for key, value in COMPACTION_OPTIONS.items())
+    return _call(session, "rewrite_data_files", f"table => '{table}', options => map({options})")
+
+
+def rewrite_manifests(session: SparkSession, table: str) -> dict[str, Any]:
+    """Merge the small manifests that every streaming commit adds."""
+    return _call(session, "rewrite_manifests", f"table => '{table}'")
+
+
+def expire_snapshots(session: SparkSession, table: str, older_than: datetime) -> dict[str, Any]:
+    """Forget old snapshots and delete the files that only they used."""
+    moment = older_than.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    arguments = f"table => '{table}', older_than => TIMESTAMP '{moment}', retain_last => 1"
+    return _call(session, "expire_snapshots", arguments)
+
+
+def _call(session: SparkSession, procedure: str, arguments: str) -> dict[str, Any]:
+    rows = session.sql(f"CALL {CATALOG}.system.{procedure}({arguments})").collect()
+    return rows[0].asDict() if rows else {}
+
+
+def all_tables(catalog: Catalog) -> list[str]:
+    """Return every table in the lakehouse, as namespace.table."""
+    return sorted(
+        ".".join(identifier)
+        for namespace in catalog.list_namespaces()
+        for identifier in catalog.list_tables(namespace)
+    )
+
+
+@op(pool="maintenance_streaming")
+def compact_streaming_tables(context: OpExecutionContext) -> None:
+    """Compact the tables that the Spark job writes every minute."""
+    existing = set(all_tables(connect(CatalogSettings.from_env())))
+    tables = [f"{NAMESPACE}.{name}" for name in (STREAMING.readings, STREAMING.quarantine)]
+    tables.append(f"{NAMESPACE}.{STREAMING.rejected}")
+    with spark() as session:
+        for table in (table for table in tables if table in existing):
+            context.log.info(f"{table}: {compact(session, table)}")
+
+
+# The pool of the dbt models: silver tables are never compacted while dbt writes them.
+@op(pool="dbt")
+def maintain_all_tables(context: OpExecutionContext) -> None:
+    """Compact every table, merge its manifests and expire its old snapshots."""
+    older_than = datetime.now(UTC) - KEEP_SNAPSHOTS
+    with spark() as session:
+        for table in all_tables(connect(CatalogSettings.from_env())):
+            context.log.info(f"{table}: {compact(session, table)}")
+            context.log.info(f"{table}: {rewrite_manifests(session, table)}")
+            context.log.info(f"{table}: {expire_snapshots(session, table, older_than)}")
+
+
+@job
+def compact_streaming() -> None:
+    """Hourly: compact the streaming tables."""
+    compact_streaming_tables()
+
+
+@job
+def maintain_lakehouse() -> None:
+    """Daily: compact all tables and expire old snapshots."""
+    maintain_all_tables()
+
+
+MAINTENANCE_SCHEDULES = [
+    ScheduleDefinition(
+        job=compact_streaming,
+        cron_schedule="20 * * * *",
+        execution_timezone="UTC",
+        default_status=DefaultScheduleStatus.RUNNING,
+    ),
+    # Before the weather loads (06:30), so that they do not commit to the same tables.
+    ScheduleDefinition(
+        job=maintain_lakehouse,
+        cron_schedule="0 3 * * *",
+        execution_timezone="UTC",
+        default_status=DefaultScheduleStatus.RUNNING,
+    ),
+]

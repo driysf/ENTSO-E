@@ -51,6 +51,7 @@ Loading the same days again replaces them, so it is always safe. Weather is also
 by a schedule. The ENTSO-E schedules are off; switch them on under **Automation**.
 
 Silver follows by itself: within a minute after bronze days change, Dagster rebuilds and tests exactly those days.
+Two more schedules compact the Iceberg tables and remove old snapshots.
 
 To run dbt by hand, for example after changing a model:
 

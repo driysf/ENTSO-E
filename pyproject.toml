@@ -23,6 +23,7 @@ members = ["ingestion", "orchestration", "streaming", "transform"]
 
 [tool.uv.sources]
 eurogrid-ingestion = { workspace = true }
+eurogrid-streaming = { workspace = true }
 
 [tool.ruff]
 line-length = 100

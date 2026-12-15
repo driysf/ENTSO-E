@@ -653,6 +653,7 @@ dependencies = [
     { name = "dagster-postgres" },
     { name = "dagster-webserver" },
     { name = "eurogrid-ingestion" },
+    { name = "eurogrid-streaming" },
 ]
 
 [package.metadata]
@@ -662,6 +663,7 @@ requires-dist = [
     { name = "dagster-postgres", specifier = ">=0.29" },
     { name = "dagster-webserver", specifier = ">=1.13" },
     { name = "eurogrid-ingestion", editable = "ingestion" },
+    { name = "eurogrid-streaming", editable = "streaming" },
 ]
 
 [[package]]

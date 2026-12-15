@@ -104,6 +104,28 @@ The dead-letter topic only gets *at least once*: Spark's Kafka sink cannot know 
 checks that every broken event is there, and that repeats can be recognised by their source partition and offset. The
 rejected table has each event once.
 
+## Maintenance
+A commit every minute leaves many small files, manifests and snapshots. Two Dagster jobs, both on by default:
+
+| Job | When | What |
+|---|---|---|
+| `compact_streaming` | Hourly, at :20 | Compacts the three live streaming tables |
+| `maintain_lakehouse` | Daily, 03:00 UTC | Compacts every table, merges manifests, expires snapshots older than 3 days |
+
+- **Spark runs inside the Dagster run.** PyIceberg cannot compact. Each run starts Spark in its own process and stops it
+  at the end, so nothing uses memory between runs. Both jobs took under a minute on our data, with the Dagster
+  container at most 1.8 GB. The price is Java and the jars in the Dagster image. A permanent Spark service would keep
+  the image small, but use memory all the time.
+- **Snapshots are kept for 3 days.** After a crash, the streaming job finds its last stored batch in the snapshots, and
+  it can only repeat batches whose events are still in Kafka (2 days). With a shorter limit, a repeated batch could be
+  written twice.
+- **The daily job uses the `dbt` pool**, so it never commits to a silver table while dbt writes it. It runs before the
+  weather loads (06:30). The hourly job only touches tables that no one else writes.
+- Compaction also applies the rows that silver rebuilds deleted. Before the first run, Iceberg counted 1.2 million
+  records in `silver.weather_forecast_hourly`, which has 239,890 rows. Afterwards each silver table was one file.
+- Files left by a write that crashed are not removed (`remove_orphan_files`). They are few, and not worth the risk of
+  deleting files that a running write still needs.
+
 ## Topics
 
 | Topic | Partitions | Kept for |

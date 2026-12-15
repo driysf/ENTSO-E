@@ -68,6 +68,11 @@ format is a [JSON Schema file](../quality/contracts/meter-reading.v1.schema.json
 
 Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simulator](adr/0009-meter-simulator.md), [Spark streaming](adr/0010-spark-streaming.md).
 
+## Maintenance
+Two Dagster jobs keep the Iceberg tables fast: hourly compaction of the streaming tables, and daily compaction, manifest
+merging and snapshot expiry for all tables. Each starts Spark for the length of its run.
+Details: [Spark streaming](adr/0010-spark-streaming.md#maintenance).
+
 ## Services
 
 | Service | Role |
@@ -77,7 +82,7 @@ Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simu
 | `lakekeeper-migrate` | One-shot: applies the catalog's database migrations |
 | `lakekeeper` | Iceberg REST catalog |
 | `lakekeeper-init` | One-shot: bootstraps the catalog and registers the `lakehouse` warehouse |
-| `dagster-code` | Loads the project's code, and is where runs execute |
+| `dagster-code` | Loads the project's code, and is where runs execute, Spark for maintenance included |
 | `dagster-webserver`, `dagster-daemon` | UI, and schedules, sensors and backfills |
 | `dbt` | Runs dbt inside the stack's network, only started by `make dbt-build`. Dagster runs dbt in its own containers |
 | `smoke` | Integration test, only started by `make smoke` and `make stream-smoke` |

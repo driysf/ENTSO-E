@@ -54,7 +54,7 @@ RUN useradd --create-home simulator && install -d -o simulator /app/state
 USER simulator
 CMD ["python", "-m", "eurogrid_streaming"]
 
-FROM base AS dagster
+FROM spark-base AS dagster
 ENV DAGSTER_HOME=/opt/dagster
 # dbt writes its artifacts next to the project.
 RUN useradd --create-home dagster && install -d -o dagster /opt/dagster && chown -R dagster transform
