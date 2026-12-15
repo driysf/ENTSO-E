@@ -29,6 +29,8 @@ vars:
   # A quarter-hour of load is suspect below this fraction of the zone's median over the 28 days
   # before it (ADR 0011).
   suspect_load_ratio: 0.25
+  # Italy's bidding zones. A national value needs all of them.
+  zone_count: 7
 
 models:
   eurogrid:

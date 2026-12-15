@@ -78,3 +78,51 @@ models:
         data_tests: [not_null]
       - name: share_of_generation
         description: Share of the generation without storage; empty for storage.
+
+  - name: national_hourly
+    description: >
+      Italy per UTC hour: the zones added up, and a load-weighted price. A sum is empty unless all seven zones have
+      the value.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [ts_utc] }
+    columns:
+      - name: ts_utc
+        description: Start of the hour.
+        data_tests: [not_null]
+      - name: zones_present
+        description: Zones with a row in zone_hourly for the hour.
+      - name: national_price_proxy_eur_mwh
+        description: >
+          PROXY, not the official price: the zonal day-ahead prices weighted by each zone's actual load, per
+          quarter-hour, then averaged over the hour. The PUN Index GME is weighted by the purchases on GME's
+          market instead, so the two differ (ADR 0011).
+        data_tests:
+          - within_price_limits:
+              config: { where: "national_price_proxy_eur_mwh is not null" }
+      - name: load_suspect
+        description: Some zone has suspect load in the hour, which also weighs the price proxy.
+        data_tests: [not_null]
+      - name: renewable_share
+        description: renewable_mw / generation_mw for Italy, storage left out of both.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 1 }
+              config: { where: "renewable_share is not null" }
+      - name: renewable_share_of_load
+        description: renewable_mw / load_mw. Lower than renewable_share when Italy imports.
+
+  - name: price_vs_renewable_share
+    description: >
+      Day-ahead prices by zone (IT for Italy's proxy), UTC month and tenth of the renewable share of generation.
+      Italy leaves out hours with suspect load.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, month, renewable_share_from] }
+    columns:
+      - name: month
+        description: First day of the UTC month.
+      - name: renewable_share_from
+        description: The band's lower end; the band includes it and excludes renewable_share_to (1.0 is in the last).
+      - name: hours
+        description: Hours in the band.

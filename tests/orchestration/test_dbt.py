@@ -44,6 +44,10 @@ def test_gold_depends_on_silver() -> None:
         ]
     }
     assert dbt_models.asset_deps[AssetKey(["gold", "zone_hourly"])] == silver
+    assert (
+        AssetKey(["gold", "zone_hourly"])
+        in dbt_models.asset_deps[AssetKey(["gold", "national_hourly"])]
+    )
 
 
 def test_reference_tables_are_not_assets() -> None:

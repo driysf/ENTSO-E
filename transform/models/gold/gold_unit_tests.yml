@@ -99,3 +99,68 @@ unit_tests:
         - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: gas, generation_quarters_present: 4, generation_mw: 300, consumption_mw: 0, share_of_generation: 0.6}
         - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: hydro, generation_quarters_present: 4, generation_mw: 200, consumption_mw: 0, share_of_generation: 0.4}
         - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", fuel_group: storage, generation_quarters_present: 4, generation_mw: 100, consumption_mw: 20, share_of_generation: null}
+
+  - name: national_price_proxy_weights_each_quarter_hour
+    description: >
+      Two zones stand for Italy. In the first quarter-hour the north weighs three times the south, then equally:
+      (75 + 50 + 50 + 50) / 4. Weighting the hourly means instead would give 60.
+    model: national_hourly
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null, zone_count: 2 } }
+    given:
+      - input: ref('zone_hourly')
+        rows:
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", load_mw: 150, generation_mw: 1000, renewable_mw: 400, wind_mw: 100, solar_mw: 200, storage_generation_mw: 0, storage_consumption_mw: 30, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:00:00+00", load_mw: 100, generation_mw: 500, renewable_mw: 200, wind_mw: 50, solar_mw: 100, storage_generation_mw: 10, storage_consumption_mw: 0, load_suspect: true}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 11:00:00+00", load_mw: 150, generation_mw: 1000, renewable_mw: 400, wind_mw: 100, solar_mw: 200, storage_generation_mw: 0, storage_consumption_mw: 30, load_suspect: false}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 11:00:00+00", load_mw: null, generation_mw: 500, renewable_mw: 200, wind_mw: 50, solar_mw: 100, storage_generation_mw: 10, storage_consumption_mw: 0, load_suspect: false}
+      - input: ref('day_ahead_prices_15min')
+        rows:
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", price_eur_mwh: 100}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:15:00+00", price_eur_mwh: 100}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:30:00+00", price_eur_mwh: 100}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:45:00+00", price_eur_mwh: 100}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:00:00+00", price_eur_mwh: 0}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:15:00+00", price_eur_mwh: 0}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:30:00+00", price_eur_mwh: 0}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:45:00+00", price_eur_mwh: 0}
+      - input: ref('actual_load_15min')
+        rows:
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:00:00+00", load_mw: 300}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:15:00+00", load_mw: 100}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:30:00+00", load_mw: 100}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 10:45:00+00", load_mw: 100}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:00:00+00", load_mw: 100}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:15:00+00", load_mw: 100}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:30:00+00", load_mw: 100}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:45:00+00", load_mw: 100}
+    expect:
+      rows:
+        - {ts_utc: "2026-06-01 10:00:00+00", zones_present: 2, national_price_proxy_eur_mwh: 56.25, load_mw: 250, generation_mw: 1500,
+           renewable_mw: 600, storage_generation_mw: 10, storage_consumption_mw: 30, load_suspect: true,
+           renewable_share: 0.4, renewable_share_of_load: 2.4, residual_load_mw: -200}
+        - {ts_utc: "2026-06-01 11:00:00+00", zones_present: 2, national_price_proxy_eur_mwh: null, load_mw: null, generation_mw: 1500,
+           renewable_mw: 600, storage_generation_mw: 10, storage_consumption_mw: 30, load_suspect: false,
+           renewable_share: 0.4, renewable_share_of_load: null, residual_load_mw: null}
+
+  - name: prices_are_banded_by_tenths_of_the_renewable_share
+    description: A share of exactly 1 falls in the last band; Italy leaves out the hour with suspect load.
+    model: price_vs_renewable_share
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: ref('zone_hourly')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 10:00:00+00", price_eur_mwh: 10, renewable_share: 0.95}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 11:00:00+00", price_eur_mwh: 20, renewable_share: 1.0}
+          - {zone: IT_SOUTH, ts_utc: "2026-06-01 12:00:00+00", price_eur_mwh: 90, renewable_share: 0.3}
+          - {zone: IT_SOUTH, ts_utc: "2026-07-01 12:00:00+00", price_eur_mwh: 80, renewable_share: 0.3}
+          - {zone: IT_SOUTH, ts_utc: "2026-07-01 13:00:00+00", price_eur_mwh: null, renewable_share: 0.3}
+      - input: ref('national_hourly')
+        rows:
+          - {ts_utc: "2026-06-01 10:00:00+00", national_price_proxy_eur_mwh: 50, renewable_share: 0.55, load_suspect: false}
+          - {ts_utc: "2026-06-01 11:00:00+00", national_price_proxy_eur_mwh: 70, renewable_share: 0.55, load_suspect: true}
+    expect:
+      rows:
+        - {zone: IT_SOUTH, month: "2026-06-01", renewable_share_from: 0.9, renewable_share_to: 1.0, hours: 2, mean_price_eur_mwh: 15, median_price_eur_mwh: 15, min_price_eur_mwh: 10, max_price_eur_mwh: 20}
+        - {zone: IT_SOUTH, month: "2026-06-01", renewable_share_from: 0.3, renewable_share_to: 0.4, hours: 1, mean_price_eur_mwh: 90, median_price_eur_mwh: 90, min_price_eur_mwh: 90, max_price_eur_mwh: 90}
+        - {zone: IT_SOUTH, month: "2026-07-01", renewable_share_from: 0.3, renewable_share_to: 0.4, hours: 1, mean_price_eur_mwh: 80, median_price_eur_mwh: 80, min_price_eur_mwh: 80, max_price_eur_mwh: 80}
+        - {zone: IT, month: "2026-06-01", renewable_share_from: 0.5, renewable_share_to: 0.6, hours: 1, mean_price_eur_mwh: 50, median_price_eur_mwh: 50, min_price_eur_mwh: 50, max_price_eur_mwh: 50}

@@ -37,13 +37,37 @@ true
 #}
 {% macro delete_window() %}
 {%- if is_incremental() -%}
-{%- set window = run_window() -%}
+{%- set column = config.get("window_column", "ts_utc") -%}
+{%- set window = month_window() if config.get("window_grain") == "month" else run_window() -%}
 delete from {{ this }}
 where true
-{%- if window.start is not none %} and ts_utc >= {{ window.start }}{% endif %}
-{%- if window.end is not none %} and ts_utc < {{ window.end }}{% endif %}
+{%- if window.start is not none %} and {{ column }} >= {{ window.start }}{% endif %}
+{%- if window.end is not none %} and {{ column }} < {{ window.end }}{% endif %}
 {%- endif -%}
 {% endmacro %}
+
+
+{#
+  The run's window widened to whole UTC months, for a model of monthly rows: a changed day
+  changes its month. Models set `window_grain: month` and the `window_column` that holds the month.
+#}
+{% macro month_window() %}
+{%- set window = run_window() -%}
+{{ return({
+    "start": none if window.start is none else "date_trunc('month', " ~ window.start ~ ")",
+    "end": none if window.end is none
+        else "date_trunc('month', " ~ window.end ~ " - interval 1 microsecond) + interval 1 month",
+}) }}
+{% endmacro %}
+
+
+{# The rows that a run of a monthly model needs: those of the whole months in its window. #}
+{% macro rows_in_months(column) -%}
+{%- set window = month_window() -%}
+true
+{%- if window.start is not none %} and {{ column }} >= {{ window.start }}{% endif %}
+{%- if window.end is not none %} and {{ column }} < {{ window.end }}{% endif %}
+{%- endmacro %}
 
 
 {#
