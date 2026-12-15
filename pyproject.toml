@@ -60,4 +60,5 @@ markers = [
     "integration: needs the running docker compose stack",
     "streaming: needs Kafka too (make stream)",
     "spark: needs Java, but no stack (make test-spark)",
+    "recorded: needs real ENTSO-E recordings, which are not in git (make record-entsoe)",
 ]

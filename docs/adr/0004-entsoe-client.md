@@ -38,6 +38,25 @@ because the response has already been landed. "No matching data" is a normal, em
 **Keep the token out of sight.** The API takes it as a URL parameter, and httpx logs URLs. A log filter redacts it,
 and errors never include the URL.
 
+## Data licence
+ENTSO-E's [terms of use](https://eepublicdownloads.entsoe.eu/clean-documents/mc-documents/transparency-platform/ENTSOE_Transparency_Terms_Conditions.pdf)
+(clause 5) ask every user to name the ENTSO-E Transparency Platform as the source, and to respect the copyright of
+the data's primary owner: anyone who republishes data that is not on the
+[list of data available for free re-use](https://eepublicdownloads.entsoe.eu/clean-documents/mc-documents/transparency-platform/List_of_Data_available_for_reuse.pdf)
+(last changed 28 October 2019) needs that owner's agreement first. Our three datasets are not on it: actual total
+load (article 6.1.a of the Transparency Regulation), day-ahead prices (12.1.d) and actual generation per type
+(16.1.b and c). Their owners are Terna and the power exchange.
+
+So we use the data, but this public repository never publishes real values:
+
+- **Test fixtures** keep the real structure with generated values (`tests/fixtures/entsoe/generate.py`). Real
+  recordings stay in a git-ignored folder, for an optional `make test-recorded`.
+- **The lakehouse is local.** Its data is not part of the repository.
+- **Constraint on the public dashboard (Phase 4):** it must not show these datasets, or values derived closely
+  enough to recover them, without the owners' agreement. Datasets that are on the free list, such as cross-border
+  physical flows and load forecasts, can be shown with attribution.
+- The README names the ENTSO-E Transparency Platform as the source.
+
 ## Revisions
 The daily schedules fetch a trailing 7-day window again and replace those days in bronze
 ([ADR 0006](0006-bronze-writes.md)). Revisions made after 7 days are only picked up by a manual backfill.

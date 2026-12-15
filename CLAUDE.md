@@ -64,6 +64,8 @@ tests/            # unit + integration tests mirroring the package layout
 - `make up` / `make down`: start/stop the local stack (docker compose)
 - `make test`: run the unit tests
 - `make test-spark`: run the tests that need Spark, in a container with Java
+- `make record-entsoe` / `make test-recorded`: record real ENTSO-E responses (git-ignored) and test the parser on them
+- `make entsoe-fixtures`: make the committed ENTSO-E fixtures from the recordings, with generated values
 - `make smoke`: run the integration smoke test against the running stack
 - `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
 - `make replay START=... END=...`: simulate a past period into the replay tables, next to the live one
@@ -125,5 +127,6 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ### Phase 4: ML + presentation
 - [ ] Day-ahead price (or load) forecast, tracked in MLflow, retrained on a schedule by Dagster
 - [ ] Public dashboard (Grafana / Evidence / Streamlit; choose in an ADR)
+      (ENTSO-E prices, load and generation may not be republished without the owners' agreement: ADR 0004)
 - [ ] `docs/architecture.md` + a "design decisions & trade-offs" section in the README
 **Done when:** the README tells the full story in 5 minutes of reading.

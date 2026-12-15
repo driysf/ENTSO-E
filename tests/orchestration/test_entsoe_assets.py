@@ -1,86 +1,100 @@
-"""The ENTSO-E assets on hand-written XML: proves the wiring, not the assumptions about the API."""
+"""The ENTSO-E assets on real response structures, with generated values (ADR 0004)."""
 
-from datetime import UTC, datetime
-from decimal import Decimal
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
-from typing import Any
 
 import pytest
 from dagster import AssetsDefinition, DagsterInstance, materialize
 from eurogrid_ingestion.bronze import NAMESPACE
 from eurogrid_ingestion.days import DayRange
+from eurogrid_ingestion.entsoe import parser
+from eurogrid_ingestion.entsoe.models import Observation
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration import assets
 from pyiceberg.catalog import Catalog
 
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "entsoe" / "handwritten"
+FIXTURES = Path(__file__).parents[1] / "fixtures" / "entsoe"
+DAY = date(2026, 12, 12)  # within the recordings of the "recent" case
 
 
-class NorthOnlyClient:
-    """Answers with a fixture for IT_NORTH and with "no data" for the other zones."""
+class OneZoneClient:
+    """Answers with a fixture for one zone, and with the real "no data" answer for the others."""
 
-    def __init__(self, fixture: str) -> None:
+    def __init__(self, fixture: str, zone: Zone) -> None:
         self.fixture = fixture
+        self.zone = zone
+        self.datasets: set[str] = set()
+
+    def body(self, zone: Zone) -> bytes:
+        if zone is self.zone:
+            return (FIXTURES / "generated" / f"{self.fixture}.xml").read_bytes()
+        return (FIXTURES / "errors" / "no_data.xml").read_bytes()
 
     def fetch(self, dataset: str, zone: Zone, days: DayRange) -> RawResponse:
-        name = self.fixture if zone is Zone.IT_NORTH else "no_data"
+        self.datasets.add(dataset)
         return RawResponse(
             source="entsoe",
             dataset=dataset,
             zone=zone,
             days=days,
             params={},
-            fetched_at=datetime(2026, 1, 16, tzinfo=UTC),
-            body=(FIXTURES / f"{name}.xml").read_bytes(),
+            fetched_at=datetime(2026, 12, 14, tzinfo=UTC),
+            body=self.body(zone),
         )
 
 
 @pytest.mark.parametrize(
-    ("asset", "fixture", "row_count", "expected"),
+    ("asset", "fixture", "zone", "parse", "value"),
     [
-        (
-            assets.day_ahead_prices,
-            "prices",
-            23,
-            {"price": Decimal("100.5"), "currency": "EUR", "auction_sequence": 1},
-        ),
-        (assets.actual_load, "load", 3, {"load_mw": Decimal(15000), "resolution_minutes": 15}),
+        (assets.day_ahead_prices, "prices_recent", Zone.IT_NORTH, parser.parse_prices, "price"),
+        (assets.actual_load, "load_recent", Zone.IT_NORTH, parser.parse_load, "load_mw"),
         (
             assets.generation_per_type,
-            "generation",
-            2,
-            {"production_type": "B10", "direction": "generation", "quantity_mw": Decimal(200)},
+            "generation_recent",
+            Zone.IT_SICILY,
+            parser.parse_generation,
+            "quantity_mw",
         ),
     ],
 )
-def test_responses_end_up_in_iceberg(
+def test_a_day_ends_up_in_iceberg_as_parsed(
     catalog: Catalog,
     landing: LandingArea,
     asset: AssetsDefinition,
     fixture: str,
-    row_count: int,
-    expected: dict[str, Any],
+    zone: Zone,
+    parse: Callable[[RawResponse], Sequence[Observation]],
+    value: str,
 ) -> None:
+    client = OneZoneClient(fixture, zone)
     with DagsterInstance.ephemeral() as instance:
         materialize(
             [asset],
-            partition_key="2026-01-15",
+            partition_key=str(DAY),
             instance=instance,
-            resources={
-                "catalog": catalog,
-                "landing": landing,
-                "entsoe": NorthOnlyClient(fixture),
-            },
+            resources={"catalog": catalog, "landing": landing, "entsoe": client},
         )
 
-    rows = catalog.load_table((NAMESPACE, asset.key.path[-1])).scan().to_arrow().to_pylist()
-    first = min(rows, key=lambda row: (row["ts_utc"], row.get("direction") == "consumption"))
-    assert len(rows) == row_count
-    assert first["zone"] == "IT_NORTH"
-    assert first["ts_utc"] == datetime(2026, 1, 15, tzinfo=UTC)
-    assert not first["is_filled"]
-    assert {key: first[key] for key in expected} == expected
+    stored = catalog.load_table((NAMESPACE, asset.key.path[-1])).scan().to_arrow().to_pylist()
+    (dataset,) = client.datasets
+    parsed = parse(client.fetch(dataset, zone, DayRange(DAY, DAY)))
+    assert len(stored) == len(parsed) >= 96
+    assert {row["zone"] for row in stored} == {zone.name}
+
+    def key(row: dict[str, object]) -> tuple[object, ...]:
+        return (row["ts_utc"], row.get("production_type"), row.get("direction"), row[value])
+
+    expected = [{**vars(row), "zone": zone.name} for row in parsed]
+    for row in expected:
+        if "direction" in row:
+            row["direction"] = row["direction"].value
+
+    def order(item: tuple[object, ...]) -> str:
+        return str(item[:3])  # not the value: Decimal("1.50") equals Decimal("1.5000")
+
+    assert sorted(map(key, stored), key=order) == sorted(map(key, expected), key=order)
 
 
 def test_the_assets_are_marked_unverified() -> None:

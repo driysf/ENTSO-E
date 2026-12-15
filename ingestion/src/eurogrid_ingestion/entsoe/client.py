@@ -43,11 +43,7 @@ class EntsoeClient:
 
     def fetch(self, document_type: DocumentType, zone: Zone, days: DayRange) -> RawResponse:
         """Fetch the days and store the response in the landing area."""
-        params = {
-            **_dataset_params(document_type, zone),
-            "periodStart": f"{days.start:%Y%m%d%H%M}",
-            "periodEnd": f"{days.end:%Y%m%d%H%M}",
-        }
+        params = query(document_type, zone, days)
         body, has_data = self._get(params)
         raw = RawResponse(
             source=SOURCE,
@@ -85,6 +81,15 @@ class EntsoeClient:
 
     def _redact(self, message: str) -> str:
         return message.replace(self._token, "***")
+
+
+def query(document_type: DocumentType, zone: Zone, days: DayRange) -> dict[str, str]:
+    """The request parameters, without the token."""
+    return {
+        **_dataset_params(document_type, zone),
+        "periodStart": f"{days.start:%Y%m%d%H%M}",
+        "periodEnd": f"{days.end:%Y%m%d%H%M}",
+    }
 
 
 def _dataset_params(document_type: DocumentType, zone: Zone) -> dict[str, str]:

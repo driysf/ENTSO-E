@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -21,11 +21,20 @@ format: ## Fix formatting and auto-fixable lint errors
 	uv run --all-packages ruff format .
 
 test: ## Run the unit tests
-	uv run --all-packages pytest -m "not integration and not streaming and not spark"
+	uv run --all-packages pytest -m "not integration and not streaming and not spark and not recorded"
 
 test-spark: ## Run the tests that need Spark, in a container with Java
 	$(COMPOSE) build smoke
 	$(COMPOSE) run --rm --no-deps smoke pytest -m spark
+
+record-entsoe: ## Record real ENTSO-E responses into a git-ignored folder (needs the token in .env)
+	uv run --all-packages --env-file .env python tests/fixtures/entsoe/record.py
+
+entsoe-fixtures: ## Make the committed ENTSO-E fixtures from the recordings, with generated values
+	uv run --all-packages python tests/fixtures/entsoe/generate.py
+
+test-recorded: ## Run the parser checks on the real recordings (after make record-entsoe)
+	uv run --all-packages pytest -m recorded
 
 dbt-parse: ## Check the dbt project without running it (needs no stack)
 	uv run --all-packages dbt parse --warn-error --project-dir transform --profiles-dir transform

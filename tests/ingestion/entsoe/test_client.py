@@ -68,11 +68,11 @@ def test_the_response_is_landed_even_if_it_makes_no_sense(landing: LandingArea) 
 
 @pytest.mark.parametrize("status", [200, 400])
 def test_no_data_is_not_an_error_and_is_not_landed(
-    landing: LandingArea, xml: Xml, status: int
+    landing: LandingArea, error_body: Xml, status: int
 ) -> None:
-    api = FakeApi(httpx.Response(status, content=xml("no_data")))
+    api = FakeApi(httpx.Response(status, content=error_body("no_data")))
 
-    assert client(api, landing).fetch(LOAD, ZONE, DAY).body == xml("no_data")
+    assert client(api, landing).fetch(LOAD, ZONE, DAY).body == error_body("no_data")
     # A rebuild must never pick "no data" over an older response that has data.
     assert landing.latest("entsoe", "A65", ZONE, DAY) == []
 
@@ -86,8 +86,18 @@ def test_a_blocked_token_stops_without_a_retry(landing: LandingArea) -> None:
     assert landing.latest("entsoe", "A65", ZONE, DAY) == []
 
 
-def test_a_gateway_timeout_is_retried_then_reported_with_its_body(landing: LandingArea) -> None:
-    body = b'{"uuAppErrorMap":{"message":"Unable to access service within time limit."}}'
+def test_a_wrong_token_is_an_error(landing: LandingArea, error_body: Xml) -> None:
+    api = FakeApi(httpx.Response(401, content=error_body("auth_failed")))
+
+    with pytest.raises(ApiError, match="HTTP 401: Authentication failed"):
+        client(api, landing).fetch(LOAD, ZONE, DAY)
+    assert len(api.requests) == 1
+
+
+def test_a_gateway_timeout_is_retried_then_reported_with_its_body(
+    landing: LandingArea, error_body: Xml
+) -> None:
+    body = error_body("gateway_timeout")
     api = FakeApi(*[httpx.Response(599, content=body) for _ in range(MAX_ATTEMPTS)])
 
     with pytest.raises(ApiError, match=r"kept failing: HTTP 599: .*Unable to access service"):

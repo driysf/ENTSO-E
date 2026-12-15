@@ -1,6 +1,9 @@
 # Secrets
 .env
 
+# Real ENTSO-E responses: their values may not be republished (ADR 0004)
+tests/fixtures/entsoe/recorded/
+
 # Python
 .venv/
 __pycache__/

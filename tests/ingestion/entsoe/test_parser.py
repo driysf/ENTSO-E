@@ -1,15 +1,12 @@
+"""The parser on hand-written XML: what the API never sent us, and malformed responses."""
+
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from eurogrid_ingestion.entsoe.models import Direction, DocumentType
-from eurogrid_ingestion.entsoe.parser import (
-    EntsoeParseError,
-    parse_generation,
-    parse_load,
-    parse_prices,
-)
+from eurogrid_ingestion.entsoe.models import DocumentType
+from eurogrid_ingestion.entsoe.parser import EntsoeParseError, parse_load, parse_prices
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.zones import Zone
 
@@ -18,7 +15,6 @@ MakeRaw = Callable[[DocumentType, bytes], RawResponse]
 
 PRICES = DocumentType.DAY_AHEAD_PRICES
 LOAD = DocumentType.ACTUAL_LOAD
-GENERATION = DocumentType.GENERATION_PER_TYPE
 
 
 def test_omitted_points_repeat_the_previous_value_and_are_flagged(
@@ -43,6 +39,7 @@ def test_rows_outside_the_requested_utc_day_are_dropped(xml: Xml, make_raw: Make
 
 
 def test_price_rows_carry_their_context(xml: Xml, make_raw: MakeRaw) -> None:
+    """No real response had an auction sequence; the field stays in case one does."""
     row = parse_prices(make_raw(PRICES, xml("prices")))[0]
 
     assert (row.zone, row.currency, row.unit) == (Zone.IT_NORTH, "EUR", "MWH")
@@ -51,6 +48,7 @@ def test_price_rows_carry_their_context(xml: Xml, make_raw: MakeRaw) -> None:
 
 
 def test_gaps_stay_gaps_when_the_curve_does_not_repeat(xml: Xml, make_raw: MakeRaw) -> None:
+    """ENTSO-E documents curve type A03 for every data item; this guards against another one."""
     rows = parse_load(make_raw(LOAD, xml("load")))
 
     assert [(row.ts_utc.minute, row.load_mw) for row in rows] == [
@@ -61,19 +59,13 @@ def test_gaps_stay_gaps_when_the_curve_does_not_repeat(xml: Xml, make_raw: MakeR
     assert not any(row.is_filled for row in rows)
 
 
-def test_pumped_storage_consumption_is_not_counted_as_generation(
-    xml: Xml, make_raw: MakeRaw
-) -> None:
-    rows = parse_generation(make_raw(GENERATION, xml("generation")))
-
-    assert [(row.production_type, row.direction, row.quantity_mw) for row in rows] == [
-        ("B10", Direction.GENERATION, Decimal(200)),
-        ("B10", Direction.CONSUMPTION, Decimal(350)),
-    ]
+def test_no_data_gives_no_rows(error_body: Xml, make_raw: MakeRaw) -> None:
+    assert parse_prices(make_raw(PRICES, error_body("no_data"))) == []
 
 
-def test_no_data_gives_no_rows(xml: Xml, make_raw: MakeRaw) -> None:
-    assert parse_prices(make_raw(PRICES, xml("no_data"))) == []
+def test_a_failed_authentication_is_an_error(error_body: Xml, make_raw: MakeRaw) -> None:
+    with pytest.raises(EntsoeParseError, match="Authentication failed"):
+        parse_prices(make_raw(PRICES, error_body("auth_failed")))
 
 
 def test_other_rejections_are_errors(xml: Xml, make_raw: MakeRaw) -> None:
