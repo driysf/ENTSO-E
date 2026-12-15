@@ -12,6 +12,20 @@ and Spark into bronze. The ENTSO-E client and assets are written but **unverifie
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
 [uv](https://docs.astral.sh/uv/getting-started/installation/).
 
+| | Batch only (`make up`) | With streaming (`make stream`) |
+|---|---|---|
+| Memory for Docker | 4 GB | 8 GB, 10 GB to replay while streaming |
+| CPU cores | 2 | 4 |
+| Free disk | 10 GB | 15 GB |
+
+Measured: the batch stack uses about 1.4 GB, and Spark adds 1.5 GB for a minute while Dagster compacts tables. With
+streaming, all containers together use about 5 GB after two hours (the Spark job is capped at 3 GB), with peaks of about
+6.5 GB during compaction and 7.5 GB during a replay.
+The images take about 6 GB; Kafka keeps up to 2 GB.
+
+On Windows, Docker Desktop's WSL2 backend gets half of the computer's memory by default. To change it, set `memory=10GB`
+under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` and restart Docker Desktop.
+
 On WSL2, enable your distribution in Docker Desktop (Settings > Resources > WSL integration) and clone into the
 Linux filesystem (`~/`), because `/mnt/c` and `/mnt/d` are much slower.
 

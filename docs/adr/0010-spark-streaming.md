@@ -126,6 +126,39 @@ A commit every minute leaves many small files, manifests and snapshots. Two Dags
 - Files left by a write that crashed are not removed (`remove_orphan_files`). They are few, and not worth the risk of
   deleting files that a running write still needs.
 
+## Measured
+On the development laptop (16 cores, Docker Desktop on WSL2), on 2026-12-15, with Spark on 2 cores.
+
+**Latency**, from arrival in Kafka to visible in Iceberg, over the same 12 minutes of live data:
+
+| Trigger | p50 | p95 | p99 |
+|---|---|---|---|
+| 60 s (default) | 33 s | 60 s | 63 s |
+| 10 s | 8 s | 12 s | 13 s |
+
+From the event time it is about 3 seconds more, the simulated network delay. Events that were late on purpose are not
+counted. The latency is the wait for the next trigger plus about 3 seconds of work. A 10-second trigger writes six
+times as many files and snapshots, so we keep one minute (`TRIGGER_S` changes it).
+
+**Throughput:** a replay of 2,162,777 events was stored in 113 seconds, through all four queries: about 19,000 events per
+second, about 140 times the live rate of 137 events per second. A batch is at most 500,000 events, so catching up after a long stop takes little
+memory.
+
+**Memory:** the job is limited to 3 GB: 1 GB for the JVM, 200 MB for RocksDB, and Python workers on top. At the end of a
+live run of 2 hours 17 minutes it used 2.3 GB, with 1.1 million IDs in its state. Spark keeps an ID until the watermark,
+itself 2 h 15 min behind, passes the event time plus 2 h 15 min: about 4.5 hours of IDs, so the state grows to about
+2.2 million at the live rate before it levels off. RocksDB may use only 200 MB of memory, so the rest of the state is on
+disk. A run longer than 4.5 hours has not been measured yet.
+
+**Correctness of the live run:** every one of the 1,124,256 messages was in exactly one place (readings,
+quarantine, rejected, or dropped as a copy), with no event_id twice in the readings. One event_id was in both readings
+and quarantine: an on-time original and its copy that came too late, which silver removes (see above).
+
+**Credentials:** the catalog's storage credentials last one hour. Each table's S3 client asked for new ones about every
+30 minutes, and writes continued past two expiries without a gap or a restart. At the first renewal Iceberg also logged
+`Failed to refresh storage credentials`, from a second, general renewal that finds no address. It changes nothing,
+because the per-table renewal is the one in use.
+
 ## Topics
 
 | Topic | Partitions | Kept for |

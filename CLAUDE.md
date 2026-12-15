@@ -112,7 +112,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ### Phase 2: streaming
 - [x] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
       late and out-of-order events, occasional bad records)
-- [ ] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
+- [x] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
 - [ ] Data contracts on bronze; quality checks + alerting on stale/missing data
 **Done when:** the stream runs continuously, bad records land in the DLQ, and throughput is measured and documented.
 
