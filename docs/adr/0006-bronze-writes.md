@@ -36,8 +36,9 @@ against a failing API. A blocked token (HTTP 429) is not tried again: that run f
 retry policy.
 
 **Every schedule fetches a trailing window again**, in a single run. The weather schedules are on by default, the
-ENTSO-E ones too since the client was verified (ADR 0004). The longest window must fit in dbt's `lookback_days` (ADR 0007). After
-a long stop of the stack, backfill the days that no window covered; until then the completeness test fails.
+ENTSO-E ones too since the client was verified (ADR 0004). The longest daily window must fit in dbt's
+`lookback_days` (ADR 0007). After a long stop of the stack, backfill the days that no window covered; until then the
+completeness test fails.
 
 | Table | Every day at (UTC) | Days fetched, relative to today | Why |
 |---|---|---|---|
@@ -46,6 +47,13 @@ a long stop of the stack, backfill the days that no window covered; until then t
 | `generation_per_type` | 06:15 | -7 to -1 | Revisions |
 | `weather_observed` | 06:30 | -10 to -1 | ERA5 is published about six days late |
 | `weather_forecast` | 06:45 | -2 to +1 | Lead 1 is only final once the day is over |
+
+**Once a week, ENTSO-E fetches the last 60 days again**, on Sundays at 04:00 UTC, in two runs of 30 days per
+dataset, for data published later than the daily windows reach. The full backfill found generation missing for
+most of 2026-11-19 in every zone (ADR 0004); if ENTSO-E fills it in, this picks it up. The window is longer than
+`lookback_days`: its changes reach silver because Dagster rebuilds exactly the bronze days that changed (ADR 0007),
+not through a plain dbt run. Each week this rewrites 60 days of bronze and rebuilds the silver days that depend on
+them; the six runs take about five minutes.
 
 **Rebuild from raw.** With the run option `rebuild_from_raw: true`, an asset parses the latest landed response of
 each day instead of calling the API. `ingested_at` is the time of the original fetch, so a rebuild with unchanged

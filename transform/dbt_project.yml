@@ -14,7 +14,8 @@ vars:
 
   # What a run computes again (macros/run_window.sql). Dagster sets the first two to the days that
   # changed in bronze. Without them, a run covers the last `lookback_days`, which must include the
-  # longest trailing window that the schedules fetch again (10 days, ADR 0006).
+  # longest daily window that the schedules fetch again (10 days, ADR 0006). The weekly 60-day ENTSO-E
+  # window reaches silver through Dagster, which passes the days that changed.
   start_day: null
   end_day: null
   lookback_days: 14

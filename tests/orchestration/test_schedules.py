@@ -15,7 +15,8 @@ from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG, SCH
 from pyiceberg.catalog import Catalog
 
 TODAY = datetime(2026, 12, 14, 14, tzinfo=UTC)
-ENTSOE_SCHEDULES = ["day_ahead_prices_daily", "actual_load_daily", "generation_per_type_daily"]
+ENTSOE_DATASETS = ["day_ahead_prices", "actual_load", "generation_per_type"]
+ENTSOE_SCHEDULES = [f"{name}_{every}" for name in ENTSOE_DATASETS for every in ("daily", "weekly")]
 
 
 @pytest.fixture(autouse=True)
@@ -23,15 +24,20 @@ def token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ENTSOE_API_TOKEN", "not-a-real-token")
 
 
-def tick(name: str) -> RunRequest:
+def ticks(name: str) -> list[RunRequest]:
     context = build_schedule_context(scheduled_execution_time=TODAY)
     requests = defs.resolve_schedule_def(name).evaluate_tick(context).run_requests
     assert requests is not None
-    return requests[0]
+    return list(requests)
+
+
+def tick(name: str) -> RunRequest:
+    (request,) = ticks(name)
+    return request
 
 
 def test_every_schedule_is_on_by_default() -> None:
-    assert len(SCHEDULES) == 5
+    assert len(SCHEDULES) == 8
     assert {s.default_status for s in SCHEDULES} == {DefaultScheduleStatus.RUNNING}
 
 
@@ -66,6 +72,17 @@ def test_schedules_cover_their_trailing_window(name: str, start: str, end: str) 
     tags = tick(name).tags
 
     assert (tags[RANGE_START_TAG], tags[RANGE_END_TAG]) == (start, end)
+
+
+@pytest.mark.parametrize("name", ENTSOE_DATASETS)
+def test_once_a_week_entsoe_fetches_the_last_60_days_in_30_day_runs(name: str) -> None:
+    requests = ticks(f"{name}_weekly")
+
+    assert [(r.tags[RANGE_START_TAG], r.tags[RANGE_END_TAG]) for r in requests] == [
+        ("2026-10-15", "2026-11-13"),
+        ("2026-11-14", "2026-12-13"),
+    ]
+    assert len({r.run_key for r in requests}) == 2
 
 
 def test_a_scheduled_run_fetches_every_day_of_its_window(

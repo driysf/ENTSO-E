@@ -63,7 +63,8 @@ So we use the data, but this public repository never publishes real values:
 
 ## Revisions
 The daily schedules fetch a trailing 7-day window again and replace those days in bronze
-([ADR 0006](0006-bronze-writes.md)). Revisions made after 7 days are only picked up by a manual backfill.
+([ADR 0006](0006-bronze-writes.md)). Once a week they fetch the last 60 days again, for later revisions and
+fills. Anything older is only picked up by a manual backfill.
 
 ## Verified
 The client was first built without a token, against XML written by hand. On 2026-12-15 it was checked against
