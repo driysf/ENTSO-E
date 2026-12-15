@@ -1,3 +1,4 @@
+import threading
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -6,10 +7,11 @@ import pytest
 from dagster import AssetsDefinition, DagsterInstance, ExecuteInProcessResult, materialize
 from eurogrid_ingestion.bronze import WEATHER_OBSERVED, Parsed
 from eurogrid_ingestion.days import DayRange
+from eurogrid_ingestion.entsoe.client import TokenBlockedError
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.open_meteo.models import ObservedWeather, WeatherDataset
 from eurogrid_ingestion.zones import Zone
-from eurogrid_orchestration.assets import PAST_DAYS, bronze_asset
+from eurogrid_orchestration.assets import PAST_DAYS, bronze_asset, load_zones
 from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
 from pyiceberg.catalog import Catalog
 
@@ -159,3 +161,47 @@ def test_a_run_over_many_days_uses_few_requests(
         "2026-01-15_2026-01-28",
     }
     assert stored(catalog) == {1.0: 28 * len(Zone)}
+
+
+def test_zones_fetched_in_parallel_all_end_up_in_iceberg(
+    catalog: Catalog, client: FakeClient
+) -> None:
+    parallel = bronze_asset(
+        WEATHER_OBSERVED,
+        source="open_meteo",
+        dataset=WeatherDataset.OBSERVED,
+        parse=parse,
+        parallel_requests=4,
+        partitions_def=PAST_DAYS,
+        description="test",
+    )
+    run(parallel, catalog, client)
+
+    assert stored(catalog) == {1.0: len(Zone)}
+    assert len(client.calls) == len(Zone)
+
+
+def test_zones_are_loaded_in_zone_order() -> None:
+    loaded = load_zones(lambda zone, _: zone.name, parallel=4)
+
+    assert list(loaded) == list(Zone)
+    assert list(loaded.values()) == [zone.name for zone in Zone]
+
+
+def test_after_a_failure_every_other_zone_is_told_to_stop() -> None:
+    told_to_stop: dict[Zone, bool] = {}
+    other_started = threading.Event()
+
+    def load(zone: Zone, stop: threading.Event) -> None:
+        if zone is Zone.IT_NORTH:
+            other_started.wait(5)
+            raise TokenBlockedError("blocked")
+        other_started.set()
+        told_to_stop[zone] = stop.wait(5)  # a real load checks this before each request
+
+    with pytest.raises(TokenBlockedError):
+        load_zones(load, parallel=2)
+
+    # The zone running beside the failed one, and any that started later, saw the stop.
+    assert Zone.IT_CENTRE_NORTH in told_to_stop
+    assert all(told_to_stop.values())

@@ -19,12 +19,15 @@ comparison. Readers see the old day or the new one, never a mix.
 left as it was. The run logs a warning and counts these cases in its metadata. The trade-off: if a source really
 withdraws a whole day, the old rows stay until someone deletes them.
 
-**Up to 28 days per run.** A backfill is split into runs of at most 28 days, and each run makes one commit. This
+**Up to 28 days per run** (30 for ENTSO-E, one request per zone). A backfill is split into runs of at most that
+many days, and each run makes one commit. This
 gives far fewer snapshots and container start-ups than one run per day. If a request fails for good, the whole run
 fails and writes nothing to bronze, but the responses already fetched stay in the landing area.
 
 **One writer per table.** Concurrent Iceberg commits to a table conflict, so each asset has a Dagster pool with a
-limit of one run. Different tables load in parallel.
+limit of one run. Different tables load in parallel, except the three ENTSO-E tables: they share the pool
+`entsoe_api`, so that one run at a time talks to ENTSO-E and the request rate stays under the token's limit
+(ADR 0004).
 
 **Every schedule fetches a trailing window again**, in a single run. The weather schedules are on by default, the
 ENTSO-E ones off until the client is verified. The longest window must fit in dbt's `lookback_days` (ADR 0007). After

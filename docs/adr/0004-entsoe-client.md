@@ -14,18 +14,22 @@ which values were filled in, and hides the parsing that this project is meant to
 maintain our own parser.
 
 ## Decisions
-**One request per zone, dataset and UTC day.** This matches the landing layout and the bronze partitions, so any
-day can be fetched again on its own. The cost is more requests: 30 days for all zones and datasets is 630, or about
-11 minutes at the default 60 requests per minute.
+**Up to 30 UTC days per request, four zones at a time.** A request takes about 18 seconds whatever it covers (2
+or 6 days measured the same), so the number of requests sets the time, not the request rate. A backfill run covers
+30 days with one request per zone, and a daily window (at most 9 days) is one request per zone. The three ENTSO-E
+assets share one Dagster pool, so only one run talks to the API at a time, at no more than 200 requests a minute.
+Any day can still be fetched again on its own: requests follow the days asked for.
 
-**Land first, parse second.** Every accepted response is stored byte for byte before it is parsed:
+**Land first, parse second.** Every response that holds data is stored byte for byte before it is parsed:
 
-    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.xml            the response
-    s3://raw/entsoe/<document_type>/<zone>/<date>/<fetched_at>.request.json   the request parameters, without the token
+    s3://raw/entsoe/<document_type>/<zone>/<days>/<fetched_at>.xml            the response
+    s3://raw/entsoe/<document_type>/<zone>/<days>/<fetched_at>.request.json   the request parameters, without the token
 
-`<date>` is the UTC day. Sources that fetch several days at once use `<first>_<last>` instead
-([ADR 0005](0005-open-meteo.md)). Files are never replaced, so every revision is kept. Bronze can be rebuilt from the latest file of each day,
-including after a parser bug. The ingestion service has its own key, which only reaches the `raw` bucket.
+`<days>` is the UTC day, or `<first>_<last>` for a request that covers several days. Files are never replaced, so
+every revision is kept. Bronze can be rebuilt from them, also after a parser bug: for each day, a rebuild reads the
+newest response that covers it. Errors and "no matching data" answers are not landed, so a rebuild never prefers
+them to older data; errors are raised with an excerpt of the body (token removed), which the run log keeps. The
+ingestion service has its own key, which only reaches the `raw` bucket.
 
 **Fill repeated values, and say so.** With curve type A03 the API omits a point that equals the previous one. The
 parser restores it and sets `is_filled`. With any other curve type a missing point is a real gap and stays one.

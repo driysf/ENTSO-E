@@ -1,6 +1,8 @@
 """Bronze assets: fetch (or re-read) raw responses, parse them, replace the days in Iceberg."""
 
-from collections.abc import Callable, Iterator, Mapping
+import threading
+from collections.abc import Callable, Mapping
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from enum import StrEnum
 from typing import Any
@@ -36,6 +38,11 @@ from eurogrid_ingestion.zones import Zone
 
 FIRST_DAY = "2025-01-01"
 MAX_DAYS_PER_RUN = 28  # two full Open-Meteo requests per zone
+ENTSOE_DAYS_PER_REQUEST = 30  # a request takes about 18 s, however many days it covers (ADR 0004)
+ENTSOE_PARALLEL_REQUESTS = 4
+ENTSOE_POOL = (
+    "entsoe_api"  # one ENTSO-E run at a time keeps the request rate under the token's limit
+)
 
 # Partitions are UTC days. The second definition adds today and tomorrow, for data about the future.
 PAST_DAYS = DailyPartitionsDefinition(start_date=FIRST_DAY, timezone="UTC")
@@ -55,13 +62,18 @@ def bronze_asset(
     dataset: StrEnum,
     parse: Callable[[RawResponse], Parsed[Any]],
     days_per_request: int = 1,
+    days_per_run: int = MAX_DAYS_PER_RUN,
+    parallel_requests: int = 1,
+    pool: str | None = None,
     partitions_def: DailyPartitionsDefinition,
     description: str,
     tags: Mapping[str, str] | None = None,
 ) -> AssetsDefinition:
     """Build the asset that keeps one bronze table up to date.
 
-    `source` names both the landing folder and the resource that fetches the data.
+    `source` names both the landing folder and the resource that fetches the data. Zones are
+    fetched `parallel_requests` at a time. The pool allows one run at a time; by default each
+    table has its own, because concurrent Iceberg commits to a table conflict.
     """
 
     @asset(
@@ -71,30 +83,36 @@ def bronze_asset(
         description=description,
         tags=tags,
         partitions_def=partitions_def,
-        backfill_policy=BackfillPolicy.multi_run(MAX_DAYS_PER_RUN),
-        pool=f"bronze_{table.name}",  # one writer per table: concurrent Iceberg commits conflict
+        backfill_policy=BackfillPolicy.multi_run(days_per_run),
+        pool=pool or f"bronze_{table.name}",
         required_resource_keys={"catalog", "landing", source},
         kinds={"python", "iceberg"},
     )
     def ingest(context: AssetExecutionContext, config: IngestConfig) -> MaterializeResult[None]:
         days = {date.fromisoformat(key) for key in context.partition_keys}
 
-        def load(zone: Zone) -> Iterator[tuple[RawResponse, set[date]]]:
-            """Yield responses, each with the days to use it for."""
+        def load(zone: Zone, stop: threading.Event) -> list[tuple[RawResponse, set[date]]]:
+            """Return the responses, each with the days to use it for."""
             if config.rebuild_from_raw:
-                yield from context.resources.landing.latest(source, dataset.value, zone, days)
-                return
+                landed: list[tuple[RawResponse, set[date]]] = context.resources.landing.latest(
+                    source, dataset.value, zone, days
+                )
+                return landed
             client = getattr(context.resources, source)
+            loaded = []
             for day_range in group_days(days, days_per_request):
-                yield client.fetch(dataset, zone, day_range), set(day_range)
+                if stop.is_set():  # another zone failed: send nothing more
+                    break
+                loaded.append((client.fetch(dataset, zone, day_range), set(day_range)))
+            return loaded
 
         rows: list[Row] = []
         dropped_hours = 0
         zone_days_without_data = 0
         without_data: list[str] = []
-        for zone in Zone:
+        for zone, responses in load_zones(load, parallel_requests).items():
             days_with_data: set[date] = set()
-            for raw, use_for in load(zone):
+            for raw, use_for in responses:
                 parsed = parse(raw)
                 kept = [row for row in parsed.rows if row.ts_utc.date() in use_for]
                 rows += kept
@@ -122,6 +140,30 @@ def bronze_asset(
     return ingest
 
 
+def load_zones[T](load: Callable[[Zone, threading.Event], T], parallel: int) -> dict[Zone, T]:
+    """Load every zone, `parallel` at a time, in zone order.
+
+    The first failure sets `stop` at once, in its own thread, so that no load sends anything more
+    if it checks `stop` before each request. Zones that have not started are cancelled.
+    """
+    stop = threading.Event()
+
+    def load_or_stop(zone: Zone) -> T:
+        try:
+            return load(zone, stop)
+        except BaseException:
+            stop.set()
+            raise
+
+    with ThreadPoolExecutor(parallel) as executor:
+        futures = {zone: executor.submit(load_or_stop, zone) for zone in Zone}
+        try:
+            return {zone: future.result() for zone, future in futures.items()}
+        except BaseException:
+            executor.shutdown(cancel_futures=True)
+            raise
+
+
 # Tested on hand-written XML only, until real responses are recorded (ADR 0004).
 UNVERIFIED = {"status": "unverified"}
 
@@ -132,6 +174,10 @@ day_ahead_prices = bronze_asset(
     parse=lambda raw: Parsed(entsoe_parser.parse_prices(raw)),
     partitions_def=DAYS_UP_TO_TOMORROW,
     description="UNVERIFIED. Day-ahead prices per zone. Published the day before delivery.",
+    days_per_request=ENTSOE_DAYS_PER_REQUEST,
+    days_per_run=ENTSOE_DAYS_PER_REQUEST,
+    parallel_requests=ENTSOE_PARALLEL_REQUESTS,
+    pool=ENTSOE_POOL,
     tags=UNVERIFIED,
 )
 
@@ -142,6 +188,10 @@ actual_load = bronze_asset(
     parse=lambda raw: Parsed(entsoe_parser.parse_load(raw)),
     partitions_def=PAST_DAYS,
     description="UNVERIFIED. Actual total load per zone. ENTSO-E revises it after publication.",
+    days_per_request=ENTSOE_DAYS_PER_REQUEST,
+    days_per_run=ENTSOE_DAYS_PER_REQUEST,
+    parallel_requests=ENTSOE_PARALLEL_REQUESTS,
+    pool=ENTSOE_POOL,
     tags=UNVERIFIED,
 )
 
@@ -155,6 +205,10 @@ generation_per_type = bronze_asset(
         "UNVERIFIED. Actual generation and consumption per production type and zone. "
         "ENTSO-E revises it after publication."
     ),
+    days_per_request=ENTSOE_DAYS_PER_REQUEST,
+    days_per_run=ENTSOE_DAYS_PER_REQUEST,
+    parallel_requests=ENTSOE_PARALLEL_REQUESTS,
+    pool=ENTSOE_POOL,
     tags=UNVERIFIED,
 )
 

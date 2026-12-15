@@ -13,6 +13,7 @@ from eurogrid_ingestion.entsoe.models import Observation
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration import assets
+from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
 from pyiceberg.catalog import Catalog
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "entsoe"
@@ -26,6 +27,7 @@ class OneZoneClient:
         self.fixture = fixture
         self.zone = zone
         self.datasets: set[str] = set()
+        self.requests: list[DayRange] = []
 
     def body(self, zone: Zone) -> bytes:
         if zone is self.zone:
@@ -34,6 +36,7 @@ class OneZoneClient:
 
     def fetch(self, dataset: str, zone: Zone, days: DayRange) -> RawResponse:
         self.datasets.add(dataset)
+        self.requests.append(days)
         return RawResponse(
             source="entsoe",
             dataset=dataset,
@@ -100,3 +103,28 @@ def test_a_day_ends_up_in_iceberg_as_parsed(
 def test_the_assets_are_marked_unverified() -> None:
     for asset in (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type):
         assert asset.tags_by_key[asset.key]["status"] == "unverified"
+
+
+ENTSOE_ASSETS = (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type)
+
+
+def test_one_entsoe_run_at_a_time_fetches_30_days() -> None:
+    """One shared pool keeps the request rate of all three under the token's limit."""
+    for asset in ENTSOE_ASSETS:
+        assert asset.op.pool == "entsoe_api"
+        assert asset.backfill_policy is not None
+        assert asset.backfill_policy.max_partitions_per_run == 30
+
+
+def test_a_daily_window_is_one_request_per_zone(catalog: Catalog, landing: LandingArea) -> None:
+    client = OneZoneClient("load_recent", Zone.IT_NORTH)
+    with DagsterInstance.ephemeral() as instance:
+        materialize(
+            [assets.actual_load],
+            instance=instance,
+            resources={"catalog": catalog, "landing": landing, "entsoe": client},
+            tags={RANGE_START_TAG: "2026-12-05", RANGE_END_TAG: "2026-12-13"},
+        )
+
+    assert len(client.requests) == len(Zone)
+    assert {str(days) for days in client.requests} == {"2026-12-05_2026-12-13"}
