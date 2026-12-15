@@ -155,7 +155,9 @@ def require(rows: DataFrame, columns: Iterable[str]) -> DataFrame:
     """Fail the batch if one of these columns is null.
 
     Spark cannot tell that our required columns are never null, so Iceberg's check is off. Without
-    this, a bug would write nulls into required columns.
+    this, a bug would write nulls into required columns. No event can cause a null: the contract
+    rejects it first (tests/streaming/test_bronze_contract.py), so failing here means a bug, and
+    stopping is right.
     """
     checked = {
         name: f.when(f.col(name).isNull(), f.raise_error(f"{name} is null"))

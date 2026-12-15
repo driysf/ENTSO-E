@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 import pytest
 from eurogrid_streaming.bronze.contract import Contract
+from eurogrid_streaming.bronze.tables import READINGS
 from eurogrid_streaming.devices import make_sites
 from eurogrid_streaming.faults import FaultRates
 from eurogrid_streaming.simulation import Simulation
@@ -101,3 +102,22 @@ def test_simulated_events_are_judged_like_the_reference_validator(contract: Cont
         except ValueError:
             expected = False
         assert (contract.check(delivery.value).reading is not None) == expected
+
+
+# The required columns that come from the event; the job fills the others from Kafka.
+EVENT_COLUMNS = [f.name for f in READINGS.fields if f.required and f.name in METER]
+
+
+@pytest.mark.parametrize("name", EVENT_COLUMNS)
+@pytest.mark.parametrize("value", ["null", "NaN", "Infinity", "-Infinity"])
+def test_input_cannot_empty_a_required_column(contract: Contract, name: str, value: str) -> None:
+    """`require` fails the batch on a null, so only a bug may cause one, never an event.
+
+    Python's JSON parser also accepts NaN and Infinity, which are not JSON.
+    """
+    event = json.dumps({**METER, name: "PLACEHOLDER"}).replace('"PLACEHOLDER"', value)
+
+    checked = contract.check(event.encode())
+
+    assert checked.reading is None
+    assert checked.reason is not None
