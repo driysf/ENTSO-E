@@ -24,3 +24,6 @@ transform/dbt_packages/
 .idea/
 .vscode/
 .DS_Store
+
+# Soak test output (make soak)
+.soak/

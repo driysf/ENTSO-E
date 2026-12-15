@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke dbt-parse dbt-build up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak dbt-parse dbt-build up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -66,6 +66,11 @@ stream: up ## Start the local stack, Kafka and the meter simulator
 
 stream-down: ## Stop Kafka and the simulator, leave the rest running (data is kept)
 	$(COMPOSE) rm --stop --force $(STREAMING)
+
+HOURS ?= 10
+REFETCH_AFTER ?= 3
+soak: ## Watch the running stream for HOURS (10), re-fetching 60 days of ENTSO-E after REFETCH_AFTER (3)
+	uv run --all-packages python -m eurogrid_streaming.soak run --hours $(HOURS) --refetch-after $(REFETCH_AFTER)
 
 SPEED ?= 0
 replay: ## Simulate a past period into the replay tables (START=2026-06-01 END=2026-06-02, SPEED=0 = no limit)
