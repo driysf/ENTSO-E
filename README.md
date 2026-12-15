@@ -65,7 +65,8 @@ by `make up` (ask for one by email to the ENTSO-E Transparency Platform, after r
 Loading the same days again replaces them, so it is always safe. Schedules load every dataset again each day, for
 the last week or so, because the sources revise their data. They are on by default; the ENTSO-E ones skip their
 runs while there is no token. ENTSO-E allows 400 requests a minute per token and blocks it for about 10 minutes
-beyond that: a run stops at once if that happens, and can simply be started again later.
+beyond that: a run stops at once if that happens, and can simply be started again later. Runs that fail for
+other reasons, such as an ENTSO-E outage, are tried again twice, 15 minutes apart.
 
 Silver follows by itself: within a minute after bronze days change, Dagster rebuilds and tests exactly those days.
 Two more schedules compact the Iceberg tables and remove old snapshots.

@@ -29,6 +29,12 @@ limit of one run. Different tables load in parallel, except the three ENTSO-E ta
 `entsoe_api`, so that one run at a time talks to ENTSO-E and the request rate stays under the token's limit
 (ADR 0004).
 
+**Failed ENTSO-E runs are tried again**, twice, 15 minutes apart, by a Dagster retry policy. The client already
+tries each request five times; the policy waits out longer outages, like the gateway's HTTP 599s that made a run
+fail during the full backfill (ADR 0004). The run keeps its pool slot while it waits, so no other ENTSO-E run starts
+against a failing API. A blocked token (HTTP 429) is not tried again: that run fails at once. Weather runs have no
+retry policy.
+
 **Every schedule fetches a trailing window again**, in a single run. The weather schedules are on by default, the
 ENTSO-E ones too since the client was verified (ADR 0004). The longest window must fit in dbt's `lookback_days` (ADR 0007). After
 a long stop of the stack, backfill the days that no window covered; until then the completeness test fails.

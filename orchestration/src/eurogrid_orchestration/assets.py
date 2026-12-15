@@ -13,7 +13,9 @@ from dagster import (
     BackfillPolicy,
     Config,
     DailyPartitionsDefinition,
+    Failure,
     MaterializeResult,
+    RetryPolicy,
     asset,
 )
 from eurogrid_ingestion.bronze import (
@@ -30,6 +32,7 @@ from eurogrid_ingestion.bronze import (
 from eurogrid_ingestion.days import group_days
 from eurogrid_ingestion.entsoe import models as entsoe
 from eurogrid_ingestion.entsoe import parser as entsoe_parser
+from eurogrid_ingestion.entsoe.client import TokenBlockedError
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.open_meteo import models as open_meteo
 from eurogrid_ingestion.open_meteo import parser as open_meteo_parser
@@ -43,6 +46,9 @@ ENTSOE_PARALLEL_REQUESTS = 4
 ENTSOE_POOL = (
     "entsoe_api"  # one ENTSO-E run at a time keeps the request rate under the token's limit
 )
+# The client already tries each request five times; this waits out longer outages, like
+# the gateway's HTTP 599s. The run keeps its pool slot while it waits (ADR 0006).
+ENTSOE_RETRY_POLICY = RetryPolicy(max_retries=2, delay=15 * 60)
 
 # Partitions are UTC days. The second definition adds today and tomorrow, for data about the future.
 PAST_DAYS = DailyPartitionsDefinition(start_date=FIRST_DAY, timezone="UTC")
@@ -65,6 +71,7 @@ def bronze_asset(
     days_per_run: int = MAX_DAYS_PER_RUN,
     parallel_requests: int = 1,
     pool: str | None = None,
+    retry_policy: RetryPolicy | None = None,
     partitions_def: DailyPartitionsDefinition,
     description: str,
     tags: Mapping[str, str] | None = None,
@@ -73,7 +80,8 @@ def bronze_asset(
 
     `source` names both the landing folder and the resource that fetches the data. Zones are
     fetched `parallel_requests` at a time. The pool allows one run at a time; by default each
-    table has its own, because concurrent Iceberg commits to a table conflict.
+    table has its own, because concurrent Iceberg commits to a table conflict. A failed run is
+    tried again under `retry_policy`, except when the source blocked the token.
     """
 
     @asset(
@@ -85,6 +93,7 @@ def bronze_asset(
         partitions_def=partitions_def,
         backfill_policy=BackfillPolicy.multi_run(days_per_run),
         pool=pool or f"bronze_{table.name}",
+        retry_policy=retry_policy,
         required_resource_keys={"catalog", "landing", source},
         kinds={"python", "iceberg"},
     )
@@ -110,7 +119,11 @@ def bronze_asset(
         dropped_hours = 0
         zone_days_without_data = 0
         without_data: list[str] = []
-        for zone, responses in load_zones(load, parallel_requests).items():
+        try:
+            loaded = load_zones(load, parallel_requests)
+        except TokenBlockedError as error:  # a retry would only keep the token blocked
+            raise Failure(str(error), allow_retries=False) from error
+        for zone, responses in loaded.items():
             days_with_data: set[date] = set()
             for raw, use_for in responses:
                 parsed = parse(raw)
@@ -178,6 +191,7 @@ day_ahead_prices = bronze_asset(
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
+    retry_policy=ENTSOE_RETRY_POLICY,
 )
 
 actual_load = bronze_asset(
@@ -191,6 +205,7 @@ actual_load = bronze_asset(
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
+    retry_policy=ENTSOE_RETRY_POLICY,
 )
 
 generation_per_type = bronze_asset(
@@ -207,6 +222,7 @@ generation_per_type = bronze_asset(
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
+    retry_policy=ENTSOE_RETRY_POLICY,
 )
 
 weather_observed = bronze_asset(

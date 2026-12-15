@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
-from dagster import AssetsDefinition, DagsterInstance, materialize
+from dagster import AssetsDefinition, DagsterInstance, RetryPolicy, materialize
 from eurogrid_ingestion.bronze import NAMESPACE
 from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe import parser
@@ -109,6 +109,12 @@ def test_one_entsoe_run_at_a_time_fetches_30_days() -> None:
         assert asset.op.pool == "entsoe_api"
         assert asset.backfill_policy is not None
         assert asset.backfill_policy.max_partitions_per_run == 30
+
+
+def test_a_failed_entsoe_run_is_tried_twice_more_15_minutes_apart() -> None:
+    for asset in ENTSOE_ASSETS:
+        assert asset.op.retry_policy == RetryPolicy(max_retries=2, delay=15 * 60)
+    assert assets.weather_observed.op.retry_policy is None
 
 
 def test_a_daily_window_is_one_request_per_zone(catalog: Catalog, landing: LandingArea) -> None:

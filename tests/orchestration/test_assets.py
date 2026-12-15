@@ -4,10 +4,18 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from dagster import AssetsDefinition, DagsterInstance, ExecuteInProcessResult, materialize
+from dagster import (
+    AssetsDefinition,
+    DagsterEventType,
+    DagsterInstance,
+    ExecuteInProcessResult,
+    RetryPolicy,
+    materialize,
+)
 from eurogrid_ingestion.bronze import WEATHER_OBSERVED, Parsed
 from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.entsoe.client import TokenBlockedError
+from eurogrid_ingestion.http import ApiError
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.open_meteo.models import ObservedWeather, WeatherDataset
 from eurogrid_ingestion.zones import Zone
@@ -26,9 +34,12 @@ class FakeClient:
         self.temperature = 1.0
         self.silent: set[Zone] = set()
         self.calls: list[DayRange] = []
+        self.errors: list[ApiError] = []  # raised by the next requests, one each
 
     def fetch(self, dataset: WeatherDataset, zone: Zone, days: DayRange) -> RawResponse:
         self.calls.append(days)
+        if self.errors:
+            raise self.errors.pop(0)
         raw = RawResponse(
             source="open_meteo",
             dataset=dataset.value,
@@ -84,13 +95,19 @@ def weather() -> AssetsDefinition:
 
 
 def run(
-    asset: AssetsDefinition, catalog: Catalog, client: FakeClient, **config: Any
+    asset: AssetsDefinition,
+    catalog: Catalog,
+    client: FakeClient,
+    *,
+    raise_on_error: bool = True,
+    **config: Any,
 ) -> ExecuteInProcessResult:
     with DagsterInstance.ephemeral() as instance:
         return materialize(
             [asset],
             partition_key=DAY,
             instance=instance,
+            raise_on_error=raise_on_error,
             resources={"catalog": catalog, "landing": client.landing, "open_meteo": client},
             run_config={"ops": {"bronze__weather_observed": {"config": config}}},
         )
@@ -179,6 +196,52 @@ def test_zones_fetched_in_parallel_all_end_up_in_iceberg(
 
     assert stored(catalog) == {1.0: len(Zone)}
     assert len(client.calls) == len(Zone)
+
+
+@pytest.fixture
+def retried() -> AssetsDefinition:
+    """Tried once more after a failure, at once (the ENTSO-E assets wait 15 minutes)."""
+    return bronze_asset(
+        WEATHER_OBSERVED,
+        source="open_meteo",
+        dataset=WeatherDataset.OBSERVED,
+        parse=parse,
+        retry_policy=RetryPolicy(max_retries=1),
+        partitions_def=PAST_DAYS,
+        description="test",
+    )
+
+
+def retries(result: ExecuteInProcessResult) -> int:
+    return sum(
+        event.event_type is DagsterEventType.STEP_UP_FOR_RETRY for event in result.all_events
+    )
+
+
+def test_a_failed_run_is_tried_again(
+    retried: AssetsDefinition, catalog: Catalog, client: FakeClient
+) -> None:
+    client.errors = [ApiError("HTTP 599: gateway timeout")]
+    result = run(retried, catalog, client)
+
+    assert result.success
+    assert retries(result) == 1
+    assert stored(catalog) == {1.0: len(Zone)}
+
+
+def test_a_blocked_token_is_not_tried_again(
+    retried: AssetsDefinition, catalog: Catalog, client: FakeClient
+) -> None:
+    client.errors = [TokenBlockedError("ENTSO-E blocked the token (HTTP 429)")]
+    result = run(retried, catalog, client, raise_on_error=False)
+
+    assert not result.success
+    assert retries(result) == 0
+    assert len(client.calls) == 1
+    (failure,) = result.get_step_failure_events()
+    reported = failure.step_failure_data.user_failure_data
+    assert reported is not None
+    assert reported.description == "ENTSO-E blocked the token (HTTP 429)"
 
 
 def test_zones_are_loaded_in_zone_order() -> None:
