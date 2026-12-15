@@ -1,0 +1,3 @@
+valid_from_utc,min_eur_mwh,max_eur_mwh,source
+2025-01-01T00:00:00Z,-500,4000,"Reference values of the SDAC methodology (ACER Decision 01/2023, unchanged in 02/2026 Annex I Art. 3)"
+2026-05-28T22:00:00Z,-600,4000,"SDAC communication note of 7 May 2026: minimum lowered for delivery from 29 May 2026"

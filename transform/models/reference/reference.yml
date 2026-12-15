@@ -1,0 +1,20 @@
+version: 2
+
+models:
+  - name: production_types
+    description: ENTSO-E production types and how they count (reference/production_types.csv, ADR 0011).
+    columns:
+      - name: renewable_fraction
+        description: >
+          The share of the output that counts as renewable: 1, 0, or 0.5 for waste, whose biodegradable half is
+          renewable by the Eurostat convention.
+      - name: is_storage
+        description: Storage gives back energy generated earlier, so its output is not counted as generation.
+  - name: price_limits
+    description: >
+      Harmonised minimum and maximum clearing prices of the day-ahead market, from `valid_from_utc` (the start of
+      the first delivery day) until the next row.
+  - name: source_gaps
+    description: >
+      Times for which the source published nothing, per dataset and zone (* for all zones), from `first_ts_utc`
+      until `end_ts_utc` (excluded). The completeness tests allow exactly these gaps.

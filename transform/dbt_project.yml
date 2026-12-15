@@ -22,6 +22,14 @@ vars:
   # Compute the whole history again, for example after changing a weight.
   full_rebuild: false
 
+  # The CSV files of the reference models (reference/README.md).
+  reference_dir: "{{ env_var('REFERENCE_DIR', 'reference') }}"
+  # The first quarter-hour of the first delivery day with 15-minute day-ahead prices (ADR 0011).
+  quarter_hour_prices_from: "2025-09-30 22:00:00+00"
+  # A quarter-hour of load is suspect below this fraction of the zone's median over the 28 days
+  # before it (ADR 0011).
+  suspect_load_ratio: 0.25
+
 models:
   eurogrid:
     silver:
@@ -32,3 +40,5 @@ models:
       # --full-refresh is handled by delete_window instead.
       +full_refresh: false
       +pre-hook: "{{ delete_window() }}"
+    reference:
+      +materialized: ephemeral

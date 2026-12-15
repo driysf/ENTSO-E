@@ -23,9 +23,18 @@ SILVER_FORECAST = AssetKey(["silver", "weather_forecast_hourly"])
 
 
 def test_models_depend_on_the_bronze_assets() -> None:
-    assert dbt_models.keys == {SILVER, SILVER_FORECAST}
     assert dbt_models.asset_deps[SILVER] == {BRONZE}
     assert dbt_models.asset_deps[SILVER_FORECAST] == {AssetKey(["bronze", "weather_forecast"])}
+    for silver, bronze in [
+        ("day_ahead_prices_15min", "day_ahead_prices"),
+        ("actual_load_15min", "actual_load"),
+    ]:
+        assert dbt_models.asset_deps[AssetKey(["silver", silver])] == {AssetKey(["bronze", bronze])}
+
+
+def test_reference_tables_are_not_assets() -> None:
+    assert all(key.path[0] in {"silver", "gold"} for key in dbt_models.keys)
+    assert AssetKey(["silver", "production_types"]) not in dbt_models.keys
 
 
 def test_data_tests_become_asset_checks() -> None:

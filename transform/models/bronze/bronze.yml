@@ -10,3 +10,18 @@ sources:
         description: Hourly ERA5 weather at three points per zone.
       - name: weather_forecast
         description: Hourly weather at three points per zone, as predicted 1 and 2 days earlier.
+      - name: day_ahead_prices
+        description: Day-ahead prices per zone and quarter-hour, as ENTSO-E sends them (ADR 0004).
+        columns:
+          - name: currency
+            data_tests:
+              - accepted_values:
+                  arguments: { values: [EUR] }
+          - name: unit
+            data_tests:
+              - accepted_values:
+                  arguments: { values: [MWH] }
+      - name: actual_load
+        description: Actual total load per zone and quarter-hour.
+      - name: generation_per_type
+        description: Actual generation and consumption per zone, production type and quarter-hour.

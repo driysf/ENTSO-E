@@ -114,3 +114,61 @@ models:
         data_tests:
           - between:
               arguments: { min: 0, max: 100 }
+
+  - name: day_ahead_prices_15min
+    description: >
+      Day-ahead prices per zone and UTC quarter-hour. Before delivery day 2025-10-01 the market was hourly and the
+      four quarter-hours of an hour repeat its price (ADR 0011).
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc] }
+      - complete_quarters:
+          arguments: { bronze: "source('bronze', 'day_ahead_prices')", dataset: day_ahead_prices }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the quarter-hour.
+        data_tests: [not_null]
+      - name: price_eur_mwh
+        description: Clearing price in EUR/MWh. May be negative.
+        data_tests: [within_price_limits]
+      - name: market_resolution_minutes
+        description: The market's time unit, 60 before delivery day 2025-10-01 and 15 from then on.
+        data_tests:
+          - accepted_values:
+              arguments: { values: [15, 60], quote: false }
+      - name: is_filled
+        description: The source left the quarter-hour out because its price equals the previous one.
+
+  - name: actual_load_15min
+    description: Actual total load per zone and UTC quarter-hour.
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc] }
+      - complete_quarters:
+          arguments: { bronze: "source('bronze', 'actual_load')", dataset: actual_load }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the quarter-hour.
+        data_tests: [not_null]
+      - name: load_mw
+        description: Mean load over the quarter-hour, in MW.
+        data_tests:
+          - between:
+              arguments: { min: 0, max: 60000 }
+      - name: load_suspect
+        description: >
+          Below a quarter of the zone's median load over the 28 days before (`suspect_load_ratio`). Kept, but marked
+          so that analyses and the forecast can leave it out (ADR 0011).
+        data_tests: [not_null]

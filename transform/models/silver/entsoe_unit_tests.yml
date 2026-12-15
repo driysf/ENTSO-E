@@ -1,0 +1,38 @@
+version: 2
+
+unit_tests:
+  - name: prices_carry_the_market_resolution
+    description: The last quarter-hour of delivery day 2025-09-30 was hourly, the first of 2025-10-01 was not.
+    model: day_ahead_prices_15min
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: source('bronze', 'day_ahead_prices')
+        rows:
+          - {zone: IT_NORTH, ts_utc: "2025-09-30 21:45:00+00", price: 100, is_filled: true}
+          - {zone: IT_NORTH, ts_utc: "2025-09-30 22:00:00+00", price: -5, is_filled: false}
+    expect:
+      rows:
+        - {zone: IT_NORTH, ts_utc: "2025-09-30 21:45:00+00", price_eur_mwh: 100, market_resolution_minutes: 60, is_filled: true}
+        - {zone: IT_NORTH, ts_utc: "2025-09-30 22:00:00+00", price_eur_mwh: -5, market_resolution_minutes: 15, is_filled: false}
+
+  - name: load_far_below_the_last_28_days_is_suspect
+    description: >
+      200 MW after two quarter-hours of 1000 is suspect. On 2026-03-01, the 100,000 MW of 2026-01-01 is outside the
+      28 days, so 2000 MW is not compared with it.
+    model: actual_load_15min
+    overrides: { macros: { is_incremental: false }, vars: { start_day: null, end_day: null } }
+    given:
+      - input: source('bronze', 'actual_load')
+        rows:
+          - {zone: IT_SOUTH, ts_utc: "2026-01-01 00:00:00+00", load_mw: 100000}
+          - {zone: IT_SOUTH, ts_utc: "2026-03-01 00:00:00+00", load_mw: 2000}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 00:00:00+00", load_mw: 1000}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 00:15:00+00", load_mw: 1000}
+          - {zone: IT_NORTH, ts_utc: "2026-06-01 00:30:00+00", load_mw: 200}
+    expect:
+      rows:
+        - {zone: IT_SOUTH, ts_utc: "2026-01-01 00:00:00+00", load_mw: 100000, load_suspect: false}
+        - {zone: IT_SOUTH, ts_utc: "2026-03-01 00:00:00+00", load_mw: 2000, load_suspect: false}
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 00:00:00+00", load_mw: 1000, load_suspect: false}
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 00:15:00+00", load_mw: 1000, load_suspect: false}
+        - {zone: IT_NORTH, ts_utc: "2026-06-01 00:30:00+00", load_mw: 200, load_suspect: true}

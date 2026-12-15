@@ -1,0 +1,22 @@
+code,name,fuel_group,renewable_fraction,is_wind_or_solar,is_storage
+B01,Biomass,bioenergy,1,false,false
+B02,Fossil brown coal/lignite,coal,0,false,false
+B03,Fossil coal-derived gas,coal,0,false,false
+B04,Fossil gas,gas,0,false,false
+B05,Fossil hard coal,coal,0,false,false
+B06,Fossil oil,oil,0,false,false
+B07,Fossil oil shale,oil,0,false,false
+B08,Fossil peat,other,0,false,false
+B09,Geothermal,geothermal,1,false,false
+B10,Hydro pumped storage,storage,0,false,true
+B11,Hydro run-of-river and poundage,hydro,1,false,false
+B12,Hydro water reservoir,hydro,1,false,false
+B13,Marine,other_renewable,1,false,false
+B14,Nuclear,nuclear,0,false,false
+B15,Other renewable,other_renewable,1,false,false
+B16,Solar,solar,1,true,false
+B17,Waste,waste,0.5,false,false
+B18,Wind offshore,wind,1,true,false
+B19,Wind onshore,wind,1,true,false
+B20,Other,other,0,false,false
+B25,Energy storage,storage,0,false,true

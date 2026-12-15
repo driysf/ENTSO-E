@@ -44,3 +44,15 @@ where true
 {%- if window.end is not none %} and ts_utc < {{ window.end }}{% endif %}
 {%- endif -%}
 {% endmacro %}
+
+
+{#
+  The rows of a 15-minute or hourly table that a run needs: those of its hours. `history_days`
+  reaches further back, for a model that compares each row with the days before it.
+#}
+{% macro rows_in_window(column, history_days=0) -%}
+{%- set window = run_window() -%}
+true
+{%- if window.start is not none %} and {{ column }} >= {{ window.start }}{% if history_days %} - interval {{ history_days }} day{% endif %}{% endif %}
+{%- if window.end is not none %} and {{ column }} < {{ window.end }}{% endif %}
+{%- endmacro %}
