@@ -6,7 +6,8 @@ An open-source data platform for European electricity-market data, starting with
 
 **Status:** Phases 1 and 2 in progress. Weather data flows from the API to silver Iceberg tables, with one row per zone
 and hour. Readings of simulated smart meters flow through Kafka
-and Spark into bronze. The ENTSO-E client and assets are written but **unverified**: they have only been tested on hand-written XML.
+and Spark into bronze. ENTSO-E prices, load and generation flow into bronze, verified against the real API
+(ADR 0004); their silver models come next.
 
 ## How to run
 You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
@@ -59,10 +60,12 @@ variables.
 ## Load data
 In the [Dagster UI](http://localhost:3000), open an asset in the `entsoe` or `open_meteo` group, choose **Materialize**, and select a
 range of days. Weather needs no account. The ENTSO-E assets need a token in `.env` as `ENTSOE_API_TOKEN`, followed
-by `make up`.
+by `make up` (ask for one by email to the ENTSO-E Transparency Platform, after registering there).
 
-Loading the same days again replaces them, so it is always safe. Weather is also loaded every morning
-by a schedule. The ENTSO-E schedules are off; switch them on under **Automation**.
+Loading the same days again replaces them, so it is always safe. Schedules load every dataset again each day, for
+the last week or so, because the sources revise their data. They are on by default; the ENTSO-E ones skip their
+runs while there is no token. ENTSO-E allows 400 requests a minute per token and blocks it for about 10 minutes
+beyond that: a run stops at once if that happens, and can simply be started again later.
 
 Silver follows by itself: within a minute after bronze days change, Dagster rebuilds and tests exactly those days.
 Two more schedules compact the Iceberg tables and remove old snapshots.
@@ -123,7 +126,12 @@ Settings are in `.env`.
   [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md)
 
 ## Data sources
-- Electricity: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)
+- Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,
+  actual load and generation are not on ENTSO-E's
+  [list of data available for free re-use](https://eepublicdownloads.entsoe.eu/clean-documents/mc-documents/transparency-platform/List_of_Data_available_for_reuse.pdf):
+  their owners (Terna and the power exchange) must agree before anyone republishes them. This repository therefore
+  holds no real values: the pipeline loads them into your local lakehouse, and the test fixtures keep the real
+  structure with generated values ([ADR 0004](docs/adr/0004-entsoe-client.md)).
 - Weather: [Open-Meteo.com](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)),
   free for non-commercial use
 - Location of the weather points: [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and

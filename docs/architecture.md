@@ -33,7 +33,7 @@ replaces that zone and day in Iceberg. With `rebuild_from_raw` it skips the API 
 |---|---|---|
 | `weather_observed` | Open-Meteo, ERA5 | Loaded since 2025-01-01 |
 | `weather_forecast` | Open-Meteo, previous runs | Loaded since 2025-01-01 |
-| `day_ahead_prices`, `actual_load`, `generation_per_type` | ENTSO-E | **Unverified** until tested on real responses |
+| `day_ahead_prices`, `actual_load`, `generation_per_type` | ENTSO-E | Verified on real responses; quarter-hourly; not republishable (ADR 0004) |
 
 Details: [ENTSO-E client](adr/0004-entsoe-client.md), [weather](adr/0005-open-meteo.md),
 [bronze writes](adr/0006-bronze-writes.md).

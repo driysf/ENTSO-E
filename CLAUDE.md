@@ -101,13 +101,11 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 ### Phase 1: batch lakehouse (local)
 - [x] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
 - [x] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
-- [ ] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
-      (written, but unverified until real responses are recorded; see ADR 0004)
+- [x] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
 - [x] Open-Meteo client (hourly weather for a few points per zone)
-- [ ] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
-      (weather verified with a real backfill; ENTSO-E assets unverified)
+- [x] Dagster assets writing partitioned Iceberg bronze tables, backfillable by date
 - [ ] dbt silver/gold models: hourly generation mix, renewable share, price vs. renewable share
-      (silver weather done; the rest waits for real ENTSO-E data)
+      (silver weather done; ENTSO-E silver and gold next)
 - [ ] dbt tests + README with an architecture diagram
 **Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
 

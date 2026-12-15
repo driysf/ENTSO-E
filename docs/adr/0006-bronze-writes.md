@@ -30,12 +30,12 @@ limit of one run. Different tables load in parallel, except the three ENTSO-E ta
 (ADR 0004).
 
 **Every schedule fetches a trailing window again**, in a single run. The weather schedules are on by default, the
-ENTSO-E ones off until the client is verified. The longest window must fit in dbt's `lookback_days` (ADR 0007). After
+ENTSO-E ones too since the client was verified (ADR 0004). The longest window must fit in dbt's `lookback_days` (ADR 0007). After
 a long stop of the stack, backfill the days that no window covered; until then the completeness test fails.
 
 | Table | Every day at (UTC) | Days fetched, relative to today | Why |
 |---|---|---|---|
-| `day_ahead_prices` | 14:00 | -7 to +1 | Tomorrow's prices are out; corrections |
+| `day_ahead_prices` | 15:30 | -7 to +1 | Tomorrow's prices are out (seen at about 14:00 on 2026-12-15); corrections |
 | `actual_load` | 06:00 | -7 to -1 | Revisions |
 | `generation_per_type` | 06:15 | -7 to -1 | Revisions |
 | `weather_observed` | 06:30 | -10 to -1 | ERA5 is published about six days late |

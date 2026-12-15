@@ -164,21 +164,20 @@ def load_zones[T](load: Callable[[Zone, threading.Event], T], parallel: int) -> 
             raise
 
 
-# Tested on hand-written XML only, until real responses are recorded (ADR 0004).
-UNVERIFIED = {"status": "unverified"}
-
 day_ahead_prices = bronze_asset(
     DAY_AHEAD_PRICES,
     source=entsoe.SOURCE,
     dataset=entsoe.DocumentType.DAY_AHEAD_PRICES,
     parse=lambda raw: Parsed(entsoe_parser.parse_prices(raw)),
     partitions_def=DAYS_UP_TO_TOMORROW,
-    description="UNVERIFIED. Day-ahead prices per zone. Published the day before delivery.",
+    description=(
+        "Day-ahead prices per zone, per quarter-hour. Published the day before delivery. Before "
+        "October 2025 prices were hourly; the API sends them as quarter-hours that repeat the hour."
+    ),
     days_per_request=ENTSOE_DAYS_PER_REQUEST,
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
-    tags=UNVERIFIED,
 )
 
 actual_load = bronze_asset(
@@ -187,12 +186,11 @@ actual_load = bronze_asset(
     dataset=entsoe.DocumentType.ACTUAL_LOAD,
     parse=lambda raw: Parsed(entsoe_parser.parse_load(raw)),
     partitions_def=PAST_DAYS,
-    description="UNVERIFIED. Actual total load per zone. ENTSO-E revises it after publication.",
+    description="Actual total load per zone and quarter-hour. ENTSO-E revises it later.",
     days_per_request=ENTSOE_DAYS_PER_REQUEST,
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
-    tags=UNVERIFIED,
 )
 
 generation_per_type = bronze_asset(
@@ -202,14 +200,13 @@ generation_per_type = bronze_asset(
     parse=lambda raw: Parsed(entsoe_parser.parse_generation(raw)),
     partitions_def=PAST_DAYS,
     description=(
-        "UNVERIFIED. Actual generation and consumption per production type and zone. "
-        "ENTSO-E revises it after publication."
+        "Actual generation and consumption per production type, zone and quarter-hour. Storage "
+        "appears as either one in each quarter-hour. ENTSO-E revises it after publication."
     ),
     days_per_request=ENTSOE_DAYS_PER_REQUEST,
     days_per_run=ENTSOE_DAYS_PER_REQUEST,
     parallel_requests=ENTSOE_PARALLEL_REQUESTS,
     pool=ENTSOE_POOL,
-    tags=UNVERIFIED,
 )
 
 weather_observed = bronze_asset(

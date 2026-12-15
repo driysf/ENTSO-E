@@ -100,11 +100,6 @@ def test_a_day_ends_up_in_iceberg_as_parsed(
     assert sorted(map(key, stored), key=order) == sorted(map(key, expected), key=order)
 
 
-def test_the_assets_are_marked_unverified() -> None:
-    for asset in (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type):
-        assert asset.tags_by_key[asset.key]["status"] == "unverified"
-
-
 ENTSOE_ASSETS = (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type)
 
 

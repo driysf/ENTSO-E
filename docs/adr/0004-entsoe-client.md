@@ -1,6 +1,6 @@
 # 0004: Our own ENTSO-E client, landing raw responses first
 
-- Status: accepted; the client is **unverified** (see below)
+- Status: accepted; verified against the real API on 2026-12-15 (see below)
 - Date: 2026-12-14
 
 ## Context
@@ -65,13 +65,41 @@ So we use the data, but this public repository never publishes real values:
 The daily schedules fetch a trailing 7-day window again and replace those days in bronze
 ([ADR 0006](0006-bronze-writes.md)). Revisions made after 7 days are only picked up by a manual backfill.
 
-## Unverified
-The client was built without an API token, against XML written by hand. Before it counts as done, record real
-responses in `tests/fixtures/entsoe/` and confirm:
+## Verified
+The client was first built without a token, against XML written by hand. On 2026-12-15 it was checked against
+real responses: every zone and dataset for two recent days, the week of the switch to quarter-hourly prices
+(28 September to 3 October 2025) and both changes of daylight saving time (30 March and 26 October 2025). Then
+the same periods and the last 30 days went through Dagster into bronze.
 
-- [ ] the query parameters of the three datasets
-- [ ] that load and generation are published for all seven zones
-- [ ] that A03 omits repeated points as described, including in load and generation
-- [ ] the shape and HTTP status of "no matching data" and of a rejected token
-- [ ] whether prices contain more than one auction sequence for the same hour
-- [ ] the real rate limit (reported as 400 requests per minute) and what happens beyond it
+- [x] **The query parameters** of the three datasets are right.
+- [x] **All seven zones** publish load and generation, at 15 minutes.
+- [x] **Curve type A03 everywhere**, as ENTSO-E documents: a point equal to the previous one is left out, in prices,
+  load and generation. The parser fills it in and sets `is_filled`.
+- [x] **"No matching data"** is HTTP 200 with an acknowledgement (code 999). **A wrong token** is HTTP 401 with an
+  acknowledgement, "Authentication failed.". **The new platform's gateway** sometimes answers HTTP 599 with a
+  JSON error (2 of 87 requests); a retry works.
+- [x] **No auction sequences** in any price response. The column stays, empty.
+- [x] **Rate limit**, from ENTSO-E's help centre (updated 2 December 2026), not tested: 400 requests a minute per
+  token. A token that sends more is blocked for about 10 minutes, and gets HTTP 429. The client stops the run
+  on a 429 instead of retrying, and sends at most 200 requests a minute.
+
+What the real responses showed beyond the checklist:
+
+- **Quarter-hourly prices from 1 October 2025.** Before, prices were hourly, and the API sends them as
+  quarter-hours: only the first of each hour is given and the other three repeat it (`is_filled`). The resolution
+  column says 15 minutes either way; silver averages to hours.
+- **Delivery days follow Italian time.** A request for UTC days returns whole delivery days, including the 23- and
+  25-hour days of daylight saving time; the parser keeps the quarter-hours of the requested UTC days, which are
+  always 96.
+- **Storage changes direction.** Pumped storage (B10) and other storage (B25) appear as generation or as
+  consumption in each quarter-hour, never both.
+- **The source has gaps.** On 2026-11-19 no zone has generation between 09:45 and 23:00 UTC. Bronze keeps what was
+  published; finding such gaps is the job of the quality checks (Phase 2).
+- **Request time.** About 18 seconds per request, whether it covers 2 or 6 days, which is why requests cover up to
+  30 days.
+
+Bronze after the verification backfill: every zone-day has 96 quarter-hours in all three tables, except
+generation on 2026-11-19 (the gap above) and the last hour of today's prices (it belongs to tomorrow's delivery
+day, published in the afternoon), and no key appears twice. Fetching the
+switch week again gave the same content, and rebuilding it from the landing area gave identical rows, including
+`ingested_at`.

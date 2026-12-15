@@ -1,5 +1,5 @@
 """ENTSO-E Transparency Platform client.
 
-UNVERIFIED: built against hand-written XML. Not checked against real API responses until the
-fixtures in `tests/fixtures/entsoe/` are recorded ones (see ADR 0004).
+Verified against real responses for all seven Italian zones (ADR 0004). The data may be used, but
+not republished without its owners' agreement, so the committed fixtures have generated values.
 """

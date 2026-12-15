@@ -1,7 +1,12 @@
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
-from dagster import DagsterInstance, DefaultScheduleStatus, RunRequest, build_schedule_context
+from dagster import (
+    DagsterInstance,
+    DefaultScheduleStatus,
+    RunRequest,
+    build_schedule_context,
+)
 from eurogrid_ingestion.days import DayRange
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
@@ -10,6 +15,12 @@ from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG, SCH
 from pyiceberg.catalog import Catalog
 
 TODAY = datetime(2026, 12, 14, 14, tzinfo=UTC)
+ENTSOE_SCHEDULES = ["day_ahead_prices_daily", "actual_load_daily", "generation_per_type_daily"]
+
+
+@pytest.fixture(autouse=True)
+def token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ENTSOE_API_TOKEN", "not-a-real-token")
 
 
 def tick(name: str) -> RunRequest:
@@ -19,11 +30,26 @@ def tick(name: str) -> RunRequest:
     return requests[0]
 
 
-def test_only_the_weather_schedules_are_on_by_default() -> None:
-    on = {s.name for s in SCHEDULES if s.default_status == DefaultScheduleStatus.RUNNING}
-
+def test_every_schedule_is_on_by_default() -> None:
     assert len(SCHEDULES) == 5
-    assert on == {"weather_observed_daily", "weather_forecast_daily"}
+    assert {s.default_status for s in SCHEDULES} == {DefaultScheduleStatus.RUNNING}
+
+
+@pytest.mark.parametrize("name", ENTSOE_SCHEDULES)
+def test_entsoe_schedules_skip_without_a_token(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENTSOE_API_TOKEN")
+    context = build_schedule_context(scheduled_execution_time=TODAY)
+
+    result = defs.resolve_schedule_def(name).evaluate_tick(context)
+
+    assert not result.run_requests
+    assert result.skip_message == "ENTSOE_API_TOKEN is not set"
+
+
+def test_weather_schedules_need_no_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ENTSOE_API_TOKEN")
+
+    assert tick("weather_observed_daily").tags[RANGE_START_TAG] == "2026-12-04"
 
 
 @pytest.mark.parametrize(
