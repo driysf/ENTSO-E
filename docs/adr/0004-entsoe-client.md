@@ -77,7 +77,7 @@ the same periods and the last 30 days went through Dagster into bronze.
   load and generation. The parser fills it in and sets `is_filled`.
 - [x] **"No matching data"** is HTTP 200 with an acknowledgement (code 999). **A wrong token** is HTTP 401 with an
   acknowledgement, "Authentication failed.". **The new platform's gateway** sometimes answers HTTP 599 with a
-  JSON error (2 of 87 requests); a retry works.
+  JSON error (2 of 87 requests); a retry usually works.
 - [x] **No auction sequences** in any price response. The column stays, empty.
 - [x] **Rate limit**, from ENTSO-E's help centre (updated 2 December 2026), not tested: 400 requests a minute per
   token. A token that sends more is blocked for about 10 minutes, and gets HTTP 429. The client stops the run
@@ -103,3 +103,10 @@ generation on 2026-11-19 (the gap above) and the last hour of today's prices (it
 day, published in the afternoon), and no key appears twice. Fetching the
 switch week again gave the same content, and rebuilding it from the landing area gave identical rows, including
 `ingested_at`.
+
+The full backfill, 1 January 2025 to 14 December 2026, took 76 minutes: 24 runs of up to 30 days per dataset, one
+after the other in the shared pool, about 500 requests in all. Bronze then held 479,808 price rows (to 15 December), 479,136 load rows and
+4,993,736 generation rows. Every zone-day has 96 quarter-hours and no key appears twice. The only exception is the
+2026-11-19 generation gap. One generation run (29 August to 27 September 2025) failed: the gateway answered HTTP
+599 to all five attempts over about six minutes. The run stopped with the error body quoted, and running that
+range again worked.
