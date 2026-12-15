@@ -1,5 +1,6 @@
 """Starts the queries and watches them."""
 
+import json
 import logging
 import os
 import threading
@@ -197,16 +198,39 @@ def watch(
             return
 
 
-def _report(progress: Any) -> None:
-    dropped = sum(s["numRowsDroppedByWatermark"] for s in progress["stateOperators"])
-    remembered = sum(s["numRowsTotal"] for s in progress["stateOperators"])
-    log.info(
-        "%s batch %d: %d events in %.1f s, %d IDs remembered",
-        progress["name"],
-        progress["batchId"],
-        progress["numInputRows"],
-        progress["batchDuration"] / 1000,
-        remembered,
-    )
-    if dropped:
-        log.warning("%s: Spark dropped %d events as too late", progress["name"], dropped)
+def _report(progress: Mapping[str, Any]) -> None:
+    summary = batch_summary(progress)
+    log.info("progress %s", json.dumps(summary))
+    if summary["dropped_late"]:
+        log.warning(
+            "%s: Spark dropped %d events as too late", summary["query"], summary["dropped_late"]
+        )
+
+
+def batch_summary(progress: Mapping[str, Any]) -> dict[str, Any]:
+    """The numbers of one batch that tell whether the job keeps up, as one JSON line in the log.
+
+    `written` is -1 when the sink does not count. `offsets_behind` is how far the batch ended
+    behind the newest message in Kafka, in the worst partition.
+    """
+    states = progress.get("stateOperators", [])
+    behind = [
+        int(float(source["metrics"]["maxOffsetsBehindLatest"]))
+        for source in progress.get("sources", [])
+        if "maxOffsetsBehindLatest" in (source.get("metrics") or {})
+    ]
+    return {
+        "query": progress["name"],
+        "batch": progress["batchId"],
+        "at": progress["timestamp"],
+        "events": progress["numInputRows"],
+        "written": (progress.get("sink") or {}).get("numOutputRows", -1),
+        "duration_s": progress["batchDuration"] / 1000,
+        "ids": sum(state["numRowsTotal"] for state in states),
+        "state_memory_bytes": sum(state["memoryUsedBytes"] for state in states),
+        "rocksdb_file_bytes": sum(
+            int((state.get("customMetrics") or {}).get("rocksdbSstFileSize", 0)) for state in states
+        ),
+        "dropped_late": sum(state["numRowsDroppedByWatermark"] for state in states),
+        "offsets_behind": max(behind) if behind else None,
+    }
