@@ -49,7 +49,10 @@ dbt-build: ## Build and test the dbt models on the running stack (ARGS="--vars .
 up: .env ## Build and start the local stack
 	$(COMPOSE) up --detach --build --wait
 
+STREAM_CHECKS = $(COMPOSE) exec -T dagster-daemon dagster schedule $(1) check_stream_schedule -w /opt/dagster/workspace.yaml
+
 down: ## Stop the local stack (data is kept)
+	-$(call STREAM_CHECKS,stop)
 	$(COMPOSE) --profile "*" down
 
 clean: ## Stop the local stack and DELETE its data
@@ -61,10 +64,12 @@ logs: ## Follow the stack logs
 smoke: ## Write with PyIceberg and read with DuckDB through the running catalog
 	$(COMPOSE) run --rm --build smoke
 
-stream: up ## Start the local stack, Kafka and the meter simulator
+stream: up ## Start the local stack, Kafka and the meter simulator, and check the stream every 5 minutes
 	$(COMPOSE) up --detach --build --wait $(STREAMING)
+	$(call STREAM_CHECKS,start)
 
-stream-down: ## Stop Kafka and the simulator, leave the rest running (data is kept)
+stream-down: ## Stop Kafka and the simulator and their checks, leave the rest running (data is kept)
+	-$(call STREAM_CHECKS,stop)
 	$(COMPOSE) rm --stop --force $(STREAMING)
 
 HOURS ?= 10

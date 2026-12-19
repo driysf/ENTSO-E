@@ -9,7 +9,7 @@ dependencies = [
     "dagster-postgres>=0.29",
     "dagster-webserver>=1.13",
     "eurogrid-ingestion",
-    "eurogrid-streaming", # Spark and the catalog settings, for Iceberg maintenance
+    "eurogrid-streaming", # Spark, the catalog settings and Kafka: maintenance and stream checks
 ]
 
 [build-system]

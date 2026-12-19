@@ -14,12 +14,18 @@ from eurogrid_orchestration.maintenance import (
 from eurogrid_orchestration.resources import RESOURCES
 from eurogrid_orchestration.schedules import SCHEDULES
 from eurogrid_orchestration.sensors import alert_on_checks, alert_on_failed_runs
+from eurogrid_orchestration.stream_checks import (
+    READINGS,
+    STREAM_CHECK_SCHEDULE,
+    check_stream,
+    stream_checks,
+)
 
 defs = Definitions(
-    assets=[*ASSETS, dbt_models],
-    asset_checks=CHECKS,
+    assets=[*ASSETS, dbt_models, READINGS],
+    asset_checks=[*CHECKS, stream_checks],
     resources={**RESOURCES, "dbt": DbtCliResource(project_dir=DBT_PROJECT)},
-    jobs=[compact_streaming, maintain_lakehouse, check_tables],
-    schedules=[*SCHEDULES, *MAINTENANCE_SCHEDULES, CHECK_SCHEDULE],
+    jobs=[compact_streaming, maintain_lakehouse, check_tables, check_stream],
+    schedules=[*SCHEDULES, *MAINTENANCE_SCHEDULES, CHECK_SCHEDULE, STREAM_CHECK_SCHEDULE],
     sensors=[AUTOMATION, alert_on_failed_runs, alert_on_checks],
 )

@@ -117,9 +117,9 @@ make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything
 
 ## Stream meter readings
 ```bash
-make stream        # start Kafka, 1,000 simulated smart meters and PV inverters, and the Spark job
+make stream        # start Kafka, 1,000 simulated smart meters and PV inverters, the Spark job, and its checks
 make stream-smoke  # write to and read from Kafka
-make stream-down   # stop them again, the rest keeps running
+make stream-down   # stop them and their checks again, the rest keeps running
 ```
 
 The panels follow the weather forecast of their zone, so load weather first. Events go to the topic `meter-readings`
