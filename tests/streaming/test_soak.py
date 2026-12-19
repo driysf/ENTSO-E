@@ -132,3 +132,19 @@ def test_the_memory_report_compares_the_last_third_with_the_peak_before() -> Non
         "memory  heap_after_gc: peak 320 MiB, last 290, peak of the last third 310 vs 320 before"
     )
     assert memory_lines([]) == []
+
+
+def test_a_run_still_going_is_not_judged_and_a_cancelled_one_fails() -> None:
+    batches = [batch(READINGS, minute, ids=min(minute, 270) * 6000) for minute in range(600)]
+    samples = [
+        {f"{LIVE.container}_bytes": str(2.3 * 2**30), "restarts": "0", "oom_killed": "false"}
+    ]
+
+    def runs_check(*statuses: str) -> bool | None:
+        runs = [{"jobName": "compact_streaming", "status": status} for status in statuses]
+        checks = {check.name: check.passed for check in evaluate(batches, samples * 30, runs)}
+        return checks["batch runs succeed"]
+
+    assert runs_check("SUCCESS", "STARTED") is None
+    assert runs_check("SUCCESS", "STARTED", "CANCELED") is False
+    assert runs_check("SUCCESS") is True

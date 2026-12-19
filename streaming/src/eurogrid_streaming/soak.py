@@ -55,6 +55,8 @@ EXPECTED_IDS = 1_600_000  # 4.5 hours of IDs, less the events that go elsewhere
 PLATEAU_BATCHES = 180  # 3 hours
 PLATEAU_CHANGE = 0.03
 MEMORY_LIMIT_BYTES = 2.7 * 2**30
+FAILED = {"FAILURE", "CANCELED"}
+UNFINISHED = {"QUEUED", "NOT_STARTED", "STARTING", "STARTED", "CANCELING"}
 
 _UNITS = {"B": 1, "KiB": 2**10, "MiB": 2**20, "GiB": 2**30, "kB": 10**3, "MB": 10**6, "GB": 10**9}
 
@@ -225,8 +227,14 @@ def _begin(out: Path, target: Target, **details: Any) -> tuple[datetime, threadi
     return start, stop
 
 
-def _finish(out: Path, start: datetime) -> None:
-    (out / "runs.json").write_text(json.dumps(_runs_since(start), indent=1), encoding="utf-8")
+def _finish(out: Path, start: datetime, wait_s: int = 1800) -> None:
+    """Write the runs, once those that started during the soak have ended, and the report."""
+    deadline = time.monotonic() + wait_s
+    runs = _runs_since(start)
+    while any(run["status"] in UNFINISHED for run in runs) and time.monotonic() < deadline:
+        time.sleep(30)
+        runs = _runs_since(start)
+    (out / "runs.json").write_text(json.dumps(runs, indent=1), encoding="utf-8")
     print(report(out))
 
 
@@ -319,7 +327,8 @@ def evaluate(
     behind = max((b["offsets_behind"] or 0 for b in batches), default=0)
     memory = [float(s[f"{target.container}_bytes"]) for s in samples]
     third = max(len(memory) // 3, 1)
-    failed_runs = [r for r in runs if r["status"] != "SUCCESS"]
+    failed_runs = [r for r in runs if r["status"] in FAILED]
+    running = [r for r in runs if r["status"] in UNFINISHED]
     last = samples[-1] if samples else {"restarts": "?", "oom_killed": "?"}
     return [
         Check(
@@ -353,8 +362,9 @@ def evaluate(
         ),
         Check(
             "batch runs succeed",
-            not failed_runs,
-            f"{len(runs)} runs, failed: {[r['jobName'] for r in failed_runs]}",
+            False if failed_runs else None if running else True,
+            f"{len(runs)} runs, failed: {[r['jobName'] for r in failed_runs]},"
+            f" still running: {[r['jobName'] for r in running]}",
         ),
     ]
 
