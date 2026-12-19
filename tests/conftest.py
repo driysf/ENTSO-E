@@ -1,6 +1,7 @@
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import duckdb
 import pyarrow as pa
@@ -16,9 +17,13 @@ from eurogrid_ingestion.bronze import (
 from eurogrid_ingestion.landing import LandingArea
 from eurogrid_ingestion.open_meteo.locations import POINTS
 from eurogrid_ingestion.zones import Zone
+from eurogrid_streaming.bronze.tables import QUARANTINE, READINGS
+from eurogrid_streaming.lakehouse import DEVICES_SCHEMA
 from pyarrow import fs
 from pyiceberg.catalog import Catalog
 from pyiceberg.catalog.sql import SqlCatalog
+
+ROME = ZoneInfo("Europe/Rome")
 
 
 @pytest.fixture
@@ -36,13 +41,15 @@ def catalog(tmp_path: Path) -> Catalog:
 
 @pytest.fixture
 def lakehouse(tmp_path: Path) -> Path:
-    """A DuckDB file with the bronze weather and ENTSO-E tables, covering the last 30 days."""
+    """A DuckDB file with the bronze weather and ENTSO-E tables, covering the last 30 days, and
+    three days of meter readings."""
     path = tmp_path / "lakehouse.duckdb"
     with duckdb.connect(str(path)) as db:
         db.execute("create schema bronze")
         create_weather(db, WEATHER_OBSERVED, [None])
         create_weather(db, WEATHER_FORECAST, [1, 2])
         create_entsoe(db)
+        create_meters(db)
     return path
 
 
@@ -124,3 +131,78 @@ def create_weather(
     arrow_table = pa.Table.from_pylist(rows, schema=table.schema.as_arrow())
     db.register("arrow_table", arrow_table)
     db.execute(f"create table bronze.{table.name} as from arrow_table")
+
+
+def create_meters(db: duckdb.DuckDBPyConnection) -> None:
+    """Readings every 5 minutes over the last three days, of four devices and their faults.
+
+    m1 is a meter with a right clock, one copy that also landed in quarantine, and a reset; i1 an
+    inverter; m2 sends Rome's time as UTC, so all its events are in quarantine; m3's clock is 2
+    minutes ahead at the start and gains 200 seconds a day.
+    """
+    start = datetime.combine(datetime.now(UTC).date() - timedelta(days=2), time(), UTC)
+    devices = [
+        ("m1", "meter", "IT_NORTH"),
+        ("i1", "inverter", "IT_NORTH"),
+        ("m2", "meter", "IT_SOUTH"),
+        ("m3", "meter", "IT_SICILY"),
+    ]
+    readings: list[dict[str, object]] = []
+    quarantine: list[dict[str, object]] = []
+    for number, (device, kind, zone) in enumerate(devices):
+        register = 0
+        for step in range(3 * 288):
+            true_time = start + timedelta(minutes=5 * step)
+            if true_time > datetime.now(UTC) - timedelta(minutes=10):
+                break
+            register = 7 if (device == "m1" and step == 400) else register + 10  # a reset
+            offset = timedelta()
+            if device == "m2":
+                offset = true_time.astimezone(ROME).utcoffset() or timedelta()
+            elif device == "m3":
+                offset = timedelta(seconds=120 + 200 * step / 288)
+            row: dict[str, object] = {
+                "event_id": f"{device}-{step}",
+                "device_id": device,
+                "device_type": kind,
+                "zone": zone,
+                "event_time": true_time + offset,
+                "power_w": 100.0,
+                "energy_import_wh": register if kind == "meter" else None,
+                "energy_export_wh": 0 if kind == "meter" else None,
+                "energy_generated_wh": register if kind == "inverter" else None,
+                "arrived_at": true_time + timedelta(seconds=2),
+                "kafka_partition": number,
+                "kafka_offset": step,
+                "ingested_at": true_time + timedelta(minutes=1),
+            }
+            if device == "m2":
+                quarantine.append({**row, "reason": "future_time"})
+            else:
+                readings.append(row)
+            if device == "m1" and step == 100:  # a copy, three hours late
+                late = {"arrived_at": true_time + timedelta(hours=3), "kafka_offset": 10_000}
+                quarantine.append({**row, **late, "reason": "too_late"})
+    for name, schema, rows in (
+        ("meter_readings", READINGS, readings),
+        ("meter_readings_quarantine", QUARANTINE, quarantine),
+    ):
+        db.register("arrow_table", pa.Table.from_pylist(rows, schema=schema.as_arrow()))
+        db.execute(f"create table bronze.{name} as from arrow_table")
+        db.unregister("arrow_table")
+    db.execute("create schema reference")
+    rows = [
+        {
+            "device_id": d,
+            "device_type": k,
+            "site_id": f"site-{d}",
+            "zone": z,
+            "kwp": 4.0 if k == "inverter" else None,
+            "install_date": start.date(),
+            "ingested_at": start,
+        }
+        for d, k, z in devices
+    ]
+    db.register("arrow_table", pa.Table.from_pylist(rows, schema=DEVICES_SCHEMA.as_arrow()))
+    db.execute("create table reference.devices as from arrow_table")
+    db.unregister("arrow_table")

@@ -25,3 +25,19 @@ sources:
         description: Actual total load per zone and quarter-hour.
       - name: generation_per_type
         description: Actual generation and consumption per zone, production type and quarter-hour.
+      - name: meter_readings
+        description: >
+          Smart-meter and inverter events that passed the contract and arrived on time, written by the Spark
+          stream job (ADR 0010). Each event_id once.
+      - name: meter_readings_quarantine
+        description: >
+          Events that passed the contract but whose time was too far ahead of or behind their arrival
+          (`reason`: future_time or too_late). Often good data from a wrong clock or a late device.
+
+  - name: reference
+    description: Reference tables that Python code writes.
+    database: lakehouse
+    schema: reference
+    tables:
+      - name: devices
+        description: The simulated meters and inverters, written by the simulator (one row per device).

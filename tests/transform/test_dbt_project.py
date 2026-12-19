@@ -171,3 +171,47 @@ def test_completeness_test_finds_missing_hours(dbt: Dbt, lakehouse: Path, lost: 
     query(lakehouse, f"delete from silver.weather_observed_hourly where {lost.format(day=OLD_DAY)}")
 
     assert not dbt("test", *selection).success
+
+
+def test_meter_models_correct_clocks_count_energy_and_pass_their_tests(
+    dbt: Dbt, lakehouse: Path
+) -> None:
+    result = dbt("build", "--select", "+path:models/silver/meter", "path:tests/meter")
+    assert result.success, result.exception
+
+    per_device = """
+        select device_id, count(*), count(*) filter (where counter_reset),
+            max(abs(epoch(arrived_at) - 2 - epoch(event_time_utc))),
+            string_agg(distinct correction_method, ',' order by correction_method)
+        from silver.meter_readings group by device_id order by device_id
+    """
+    rows = {device: rest for device, *rest in query(lakehouse, per_device)}
+    # Yesterday and today only, each event once. A corrected time is the arrival, 2 s after the
+    # true time, give or take a second.
+    assert {device: (resets, method) for device, (_, resets, _, method) in rows.items()} == {
+        "i1": (0, "none"),
+        "m1": (1, "none"),
+        "m2": (0, "local_time"),
+        "m3": (0, "median_offset"),
+    }
+    assert all(float(str(error)) <= 3 for _, _, error, _ in rows.values()), rows
+    earliest = "select min(event_time_utc)::date from silver.meter_readings"
+    assert query(lakehouse, earliest) == [(TODAY - timedelta(days=1),)]
+
+    statuses = """
+        select device_id, string_agg(distinct clock_status, ',' order by clock_status)
+        from silver.meter_clock_daily group by device_id order by device_id
+    """
+    assert query(lakehouse, statuses) == [
+        ("i1", "ok"),
+        ("m1", "ok"),
+        ("m2", "local_time"),
+        ("m3", "drifting"),
+    ]
+    energy = """
+        select device_type, sum(import_wh), sum(generation_wh), sum(counter_resets)
+        from silver.meter_energy_15min group by device_type order by device_type
+    """
+    [(_, inverter_import, generated, _), (_, meter_import, _, resets)] = query(lakehouse, energy)
+    assert (inverter_import, resets) == (None, 1)
+    assert float(str(generated)) > 0 and float(str(meter_import)) > 0

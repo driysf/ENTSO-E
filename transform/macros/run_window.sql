@@ -4,9 +4,15 @@
   1. `start_day` and `end_day` (UTC, both included): exactly those days. Dagster sets them.
   2. First run, `full_rebuild: true` or --full-refresh: everything.
   3. Otherwise: the last `lookback_days` days.
+
+  A model with its own `lookback_days` config (the meter models) is too large for "everything": a
+  first run or a rebuild covers its lookback, and older days are built by naming them.
 #}
 {% macro run_window() %}
 {%- set first, last = var("start_day"), var("end_day") -%}
+{%- set own_lookback = config.get("lookback_days") -%}
+{%- set lookback = (own_lookback if own_lookback is not none else var("lookback_days")) | int -%}
+{%- set everything = not is_incremental() or var("full_rebuild") or flags.FULL_REFRESH -%}
 {%- if (first is none) != (last is none) -%}
     {{ exceptions.raise_compiler_error("Set both start_day and end_day, or neither") }}
 {%- elif first is not none -%}
@@ -14,10 +20,10 @@
         "start": "timestamptz '" ~ first ~ " 00:00:00+00'",
         "end": "timestamptz '" ~ last ~ " 00:00:00+00' + interval 1 day",
     }) }}
-{%- elif not is_incremental() or var("full_rebuild") or flags.FULL_REFRESH -%}
+{%- elif everything and own_lookback is none -%}
     {{ return({"start": none, "end": none}) }}
 {%- else -%}
-    {{ return({"start": "current_date - interval " ~ var("lookback_days") | int ~ " day", "end": none}) }}
+    {{ return({"start": "current_date - interval " ~ lookback ~ " day", "end": none}) }}
 {%- endif -%}
 {% endmacro %}
 
