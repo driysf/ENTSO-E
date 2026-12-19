@@ -2,9 +2,19 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
-from eurogrid_streaming.soak import READINGS, STREAM, evaluate, parse_size, plateau, rates
+from eurogrid_streaming.soak import (
+    LIVE,
+    REPLAYED,
+    evaluate,
+    memory_lines,
+    parse_line,
+    parse_size,
+    plateau,
+    rates,
+)
 
 START = datetime(2026, 12, 15, 22, tzinfo=UTC)
+READINGS = LIVE.readings
 
 
 @pytest.mark.parametrize(
@@ -20,12 +30,22 @@ def test_a_size_without_a_known_unit_is_refused() -> None:
         parse_size("12 apples")
 
 
-def test_the_plateau_compares_with_the_state_three_hours_before_the_end() -> None:
-    hourly = [(START + timedelta(hours=h), min(h, 5) * 440_000) for h in range(10)]
+def test_progress_and_memory_lines_are_read_from_the_timestamped_log() -> None:
+    stamp = "2026-12-19T20:00:01.5Z"
+    progress = f'{stamp} 2026-12-19 20:00:01,4 INFO progress {{"query": "q", "batch": 3}}\n'
+    memory = f'{stamp} 2026-12-19 20:00:01,4 INFO memory {{"heap_after_gc_bytes": 7}}\n'
 
-    assert plateau(hourly) == 0
-    assert plateau(hourly[:6]) == pytest.approx((2_200_000 - 880_000) / 2_200_000)
-    assert plateau(hourly[:2]) == float("inf")
+    assert parse_line(progress) == ("progress", {"query": "q", "batch": 3})
+    assert parse_line(memory) == ("memory", {"at": stamp, "heap_after_gc_bytes": 7})
+    assert parse_line(f"{stamp} INFO Committed batch 3\n") is None
+
+
+def test_the_plateau_compares_with_the_state_180_batches_before_the_end() -> None:
+    per_minute = [min(minute, 270) * 6000 for minute in range(600)]
+
+    assert plateau(per_minute) == 0
+    assert plateau(per_minute[:361]) == pytest.approx((1_620_000 - 1_080_000) / 1_620_000)
+    assert plateau(per_minute[:180]) == float("inf")
 
 
 def batch(query: str, minute: int, *, ids: int = 0, written: int = 0) -> dict[str, Any]:
@@ -44,25 +64,42 @@ def batch(query: str, minute: int, *, ids: int = 0, written: int = 0) -> dict[st
 
 def test_a_soak_that_levels_off_passes_every_check() -> None:
     batches = [
-        batch(READINGS, minute, ids=min(minute, 270) * 8150, written=990)
-        for minute in range(0, 600, 10)
+        batch(READINGS, minute, ids=min(minute, 270) * 6000, written=990) for minute in range(600)
     ]
-    samples = [{f"{STREAM}_bytes": str(2.3 * 2**30), "restarts": "0", "oom_killed": "false"}] * 30
-    runs = [{"jobName": "maintain_lakehouse", "status": "SUCCESS"}]
+    samples = [
+        {f"{LIVE.container}_bytes": str(2.3 * 2**30), "restarts": "0", "oom_killed": "false"}
+    ]
 
-    checks = evaluate(batches, samples, runs)
+    checks = evaluate(
+        batches, samples * 30, [{"jobName": "maintain_lakehouse", "status": "SUCCESS"}]
+    )
 
     assert [check.name for check in checks if not check.passed] == []
 
 
 def test_a_growing_state_and_a_failed_run_fail_their_checks() -> None:
-    batches = [batch(READINGS, minute, ids=minute * 4000) for minute in range(0, 600, 10)]
-    samples = [{f"{STREAM}_bytes": str(2.0 * 2**30), "restarts": "1", "oom_killed": "true"}] * 3
+    batches = [batch(READINGS, minute, ids=minute * 4000) for minute in range(600)]
+    samples = [{f"{LIVE.container}_bytes": str(2.0 * 2**30), "restarts": "1", "oom_killed": "true"}]
     runs = [{"jobName": "actual_load_job", "status": "FAILURE"}]
 
-    failed = {check.name for check in evaluate(batches, samples, runs) if not check.passed}
+    failed = {check.name for check in evaluate(batches, samples * 3, runs) if not check.passed}
 
     assert failed == {"state levels off", "no restarts", "batch runs succeed"}
+
+
+def test_a_replay_is_judged_on_its_own_container_and_not_on_its_lag() -> None:
+    batches = [
+        {**batch(REPLAYED.readings, minute, ids=min(minute, 270) * 6000), "offsets_behind": 10**6}
+        for minute in range(600)
+    ]
+    samples = [
+        {f"{REPLAYED.container}_bytes": str(2.3 * 2**30), "restarts": "0", "oom_killed": "false"}
+    ]
+
+    checks = {check.name: check.passed for check in evaluate(batches, samples * 30, [], REPLAYED)}
+
+    assert checks["lag stays bounded"] is None
+    assert checks["state levels off"] is True
 
 
 def test_rates_are_shares_of_all_events_read() -> None:
@@ -74,3 +111,24 @@ def test_rates_are_shares_of_all_events_read() -> None:
     ]
 
     assert rates(batches) == {READINGS: 0.9875, "meter_readings_rejected": 0.005}
+
+
+def test_the_memory_report_compares_the_last_third_with_the_peak_before() -> None:
+    mib = 2**20
+    memory = [
+        {
+            "heap_after_gc_bytes": heap * mib,
+            "heap_committed_bytes": 1024 * mib,
+            "jvm_outside_heap_bytes": 700 * mib,
+            "python_rss_bytes": 600 * mib,
+            "jvm_rss_bytes": 1724 * mib,
+        }
+        for heap in (100, 300, 250, 320, 310, 290)
+    ]
+
+    lines = memory_lines(memory)
+
+    assert lines[0] == (
+        "memory  heap_after_gc: peak 320 MiB, last 290, peak of the last third 310 vs 320 before"
+    )
+    assert memory_lines([]) == []

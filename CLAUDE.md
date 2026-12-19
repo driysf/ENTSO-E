@@ -72,6 +72,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make replay START=... END=...`: simulate a past period into the replay tables, next to the live one
 - `make stream-smoke`: run the Kafka integration tests
 - `make soak HOURS=10 REFETCH_AFTER=3`: watch the running stream for hours and judge it (ADR 0010)
+- `make soak-replay EVENT_HOURS=12`: the same judgement in under an hour, on a replay in live-sized batches
 - `make lint`: ruff + mypy
 - `make dbt-parse`: check the dbt project without running it (no stack needed)
 - `make dbt-build`: dbt build (models + tests) on the running stack

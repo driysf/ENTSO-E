@@ -26,4 +26,4 @@ transform/dbt_packages/
 .DS_Store
 
 # Soak test output (make soak)
-.soak/
+.soak*/
