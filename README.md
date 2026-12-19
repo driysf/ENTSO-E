@@ -96,11 +96,9 @@ ENTSO-E does not see all of Italy's generation. Compared with Terna's balance fo
 |---|---|---|
 | Renewable share of production | 47.7% | 43.8% |
 | Renewable share of demand (load) | 41.1% | 35.0% |
-| Demand (load), GWh | 311,324 | 277,110 |
-| Renewable production, GWh | 127,978 | 97,106 |
 
-Wind and geothermal match Terna within 1%; solar and hydro reach about three quarters of Terna's, and bioenergy less
-than half, which lowers the shares.
+Wind and geothermal match Terna within 1%; solar and hydro reach about three quarters of Terna's, and bioenergy 42%,
+which lowers the shares. *Derived from ENTSO-E Transparency Platform data.*
 Two more schedules compact the Iceberg tables and remove old snapshots and orphan files.
 
 Every hour, checks look for missing days in the bronze and gold tables. To get alerts by email, set

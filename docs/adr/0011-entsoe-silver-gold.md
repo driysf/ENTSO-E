@@ -28,8 +28,8 @@ wind plants at rest. Nothing is netted.
 
 **Suspect load is kept and marked.** A quarter-hour below a quarter of the zone's median over the 28 days before it
 (`suspect_load_ratio`) gets `load_suspect`. A rolling median follows a zone's growth and seasons, which a fixed
-threshold would not. In the history it marks 117 quarter-hours, mostly Calabria between October and December 2025
-(3 to 90 MW where 700 is usual). Gold carries the mark to the hour and to Italy, so that analyses and the forecast can
+threshold would not. In the history it marks 117 quarter-hours, mostly Calabria between October and December 2025,
+at a small fraction of its usual load. Gold carries the mark to the hour and to Italy, so that analyses and the forecast can
 leave those hours out. A warning test lists them.
 
 ### Gold: hourly, from complete hours only
@@ -79,8 +79,8 @@ a price falls below 70% of it likewise. The minimum fell to -600 from trading da
 after prices on 26 April and 1 May 2026 (SDAC communication note of 7 May 2026). We found no rise of the maximum. Under
 the earlier rule it went to +5,000 from 20 September 2022; we could not confirm from a primary source that it
 returned to +4,000 with Decision 01/2023, and the NEMO Committee's site did not answer. The file therefore uses the
-lower value, +4,000, so that the test is never looser than the market. Italian prices stayed below 500 EUR/MWh in
-the data. A price above the file's maximum fails the test: check the SDAC notices before calling it bad data.
+lower value, +4,000, so that the test is never looser than the market. A price above the file's maximum fails the
+test: check the SDAC notices before calling it bad data.
 
 **Known source gaps.** Generation is missing in every zone on 2026-11-19 from 09:45 to 23:00 UTC (ADR 0004). The
 completeness test allows exactly the gaps in the file and stays exact everywhere else. A warning test reports a gap
@@ -88,10 +88,10 @@ that ENTSO-E has filled since, so that it can be removed; the weekly 60-day fetc
 (ADR 0006).
 
 ## Known caveats
-- **Negative prices.** ENTSO-E shows no negative Italian price up to 2026-12-15; the lowest is exactly 0, in 5,428
-  quarter-hours. Press reports say that the South, Calabria and Sicily cleared at -0.01 EUR/MWh on 14 October 2026
-  ([Modo Energy](https://modoenergy.com/research/en/italy-first-negative-day-ahead-prices)); ENTSO-E has 0 for those
-  zones and days, in the raw responses too. ENTSO-E stays the source of truth here: the difference is noted, not
+- **Negative prices.** ENTSO-E shows no negative Italian price up to 2026-12-15. Press reports say that the South,
+  Calabria and Sicily cleared at -0.01 EUR/MWh on 14 October 2026
+  ([Modo Energy](https://modoenergy.com/research/en/italy-first-negative-day-ahead-prices)); ENTSO-E shows no
+  negative price for those zones and days, in the raw responses too. ENTSO-E stays the source of truth here: the difference is noted, not
   corrected. The tests allow negative prices down to the harmonised minimum.
 - **ENTSO-E does not see all of Italy's generation.** Compared with Terna's 2025 balance (below), it misses a quarter
   of solar and hydro and over half of bioenergy, probably small plants on the distribution grid. Wind and geothermal
@@ -101,20 +101,26 @@ that ENTSO-E has filled since, so that it can be removed; the weekly 60-day fetc
 
 ## Checked against Terna, 2025
 Terna's [monthly report for December 2025](https://www.rinnovabili.it/wp-content/uploads/2026/01/Rapporto_mensile_dicembre_25_8de58e4159b881a.pdf) gives the year's balance (page 5). Our values are sums of `national_hourly`, all
-8,760 hours complete; ours exclude storage output, Terna's include it.
+8,760 hours complete; ours exclude storage output, Terna's include it. The table gives shares and how much of Terna's
+energy our sums reach, not the energy itself, which may not be republished (ADR 0004).
 
-| GWh | Terna | Ours (ENTSO-E) | Ours / Terna |
-|---|---|---|---|
-| Demand (Terna) / load (ENTSO-E) | 311,324 | 277,110 | 89% |
-| Net production | 268,420 | 221,871 | 83% |
-| Renewable production | 127,978 | 97,106 | 76% |
-| of which solar | 44,290 | 33,967 | 77% |
-| of which hydro | 41,365 | 30,059 | 73% |
-| of which wind | 21,363 | 21,247 | 99% |
-| of which bioenergy (Terna: biomass) | 15,699 | 6,573 | 42% |
-| of which geothermal | 5,261 | 5,260 | 100% |
-| **Renewable share of production** | **47.7%** | **43.8%** | |
-| **Renewable share of demand / load** | **41.1%** | **35.0%** | |
+| Energy in 2025 | Ours / Terna |
+|---|---|
+| Demand (Terna) / load (ENTSO-E) | 89% |
+| Net production | 83% |
+| Renewable production | 76% |
+| of which solar | 77% |
+| of which hydro | 73% |
+| of which wind | 99% |
+| of which bioenergy (Terna: biomass) | 42% |
+| of which geothermal | 100% |
+
+| Share | Terna | Ours |
+|---|---|---|
+| **Renewable share of production** | **47.7%** | **43.8%** |
+| **Renewable share of demand / load** | **41.1%** | **35.0%** |
+
+*Derived from ENTSO-E Transparency Platform data.*
 
 Our bioenergy is biomass, other renewable and half of waste. Terna's renewable production is hydro without pumping,
 biomass, geothermal, wind and solar.
