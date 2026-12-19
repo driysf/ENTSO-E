@@ -144,13 +144,15 @@ counted. The latency is the wait for the next trigger plus about 3 seconds of wo
 times as many files and snapshots, so we keep one minute (`TRIGGER_S` changes it).
 
 **Throughput:** a replay of 2,162,777 events was stored in 113 seconds, through all four queries: about 19,000 events per
-second, about 140 times the live rate of 137 events per second. A batch is at most 500,000 events, so catching up after a long stop takes little
-memory.
+second, about 190 times the live rate of 100 events per second: 1,000 devices, one reading every 10 seconds. An
+earlier version of this ADR said 137. It divided the messages of the first live run by the time it ran, but that run
+began with 214,049 messages that had waited 74 minutes in Kafka; minute by minute it also read 100 a second. A batch
+is at most 500,000 events, so catching up after a long stop takes little memory.
 
 **Memory:** the job is limited to 3 GB: 1 GB for the JVM, 200 MB for RocksDB, and Python workers on top. At the end of a
 live run of 2 hours 17 minutes it used 2.3 GB, with 1.1 million IDs in its state. Spark keeps an ID until the watermark,
 itself 2 h 15 min behind, passes the event time plus 2 h 15 min: about 4.5 hours of IDs, so the state grows to about
-2.2 million at the live rate before it levels off. RocksDB may use only 200 MB of memory, so the rest of the state is on
+1.6 million at the live rate before it levels off. RocksDB may use only 200 MB of memory, so the rest of the state is on
 disk. A run longer than 4.5 hours has not been measured yet.
 
 **Correctness of the live run:** every one of the 1,124,256 messages was in exactly one place (readings,
