@@ -11,6 +11,7 @@ from datetime import UTC, timedelta
 
 from dagster import (
     AssetsDefinition,
+    AssetSelection,
     DefaultScheduleStatus,
     RunRequest,
     ScheduleDefinition,
@@ -32,7 +33,11 @@ WEEKLY_CRON = "0 4 * * 0"  # Sundays, before the daily runs
 
 # One job per bronze asset, shared by its schedules.
 JOBS = {
-    asset.key.path[-1]: define_asset_job(f"{asset.key.path[-1]}_job", selection=[asset])
+    asset.key.path[-1]: define_asset_job(
+        f"{asset.key.path[-1]}_job",
+        # The checks run in their own hourly job (checks.py), not after every load.
+        selection=AssetSelection.assets(asset).without_checks(),
+    )
     for asset in assets.ASSETS
 }
 

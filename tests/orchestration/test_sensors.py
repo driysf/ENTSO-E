@@ -1,21 +1,33 @@
 from collections.abc import Iterator
+from datetime import time
+from types import SimpleNamespace
 
 import pytest
 from dagster import (
+    AssetCheckKey,
+    AssetCheckResult,
+    AssetCheckSeverity,
+    AssetKey,
     DagsterEventType,
     DagsterInstance,
+    Definitions,
     Failure,
     OpExecutionContext,
+    asset,
+    asset_check,
     build_run_status_sensor_context,
+    build_sensor_context,
     job,
     op,
 )
 from eurogrid_orchestration import sensors
-from eurogrid_orchestration.alerts import Alert, Kind
+from eurogrid_orchestration.alerts import Alert, Kind, Status
 from eurogrid_orchestration.sensors import (
     FAILURE_TAG,
     TOKEN_BLOCKED,
+    alert_on_checks,
     alert_on_failed_runs,
+    check_states,
     failed_run_alert,
 )
 
@@ -92,3 +104,93 @@ def test_the_token_alert_says_what_to_do() -> None:
     assert alert.kind is Kind.FAIL
     assert "HTTP 429" in alert.body
     assert "about 10 minutes" in alert.body
+
+
+# A table whose check result each test sets.
+OUTCOME: dict[str, Status] = {}
+
+
+@asset(key=["bronze", "actual_load"])
+def table() -> None:
+    pass
+
+
+@asset_check(asset=table, name="recent_days_complete")
+def complete() -> AssetCheckResult:
+    status = OUTCOME["status"]
+    severity = AssetCheckSeverity.WARN if status is Status.WARN else AssetCheckSeverity.ERROR
+    return AssetCheckResult(
+        passed=status is Status.OK, severity=severity, description=f"it is {status}"
+    )
+
+
+CHECKED = Definitions(assets=[table], asset_checks=[complete])
+CHECK = "bronze/actual_load recent_days_complete"
+
+
+class Checks:
+    """Runs the check with a result, then lets the sensor look, keeping its cursor."""
+
+    def __init__(self, instance: DagsterInstance) -> None:
+        self.instance = instance
+        self.cursor: str | None = None
+
+    def sense(self, status: Status | None = None) -> None:
+        if status is not None:
+            OUTCOME["status"] = status
+            job = CHECKED.resolve_implicit_global_asset_job_def()
+            job.execute_in_process(instance=self.instance, raise_on_error=False)
+        context = build_sensor_context(
+            instance=self.instance,
+            cursor=self.cursor,
+            repository_def=CHECKED.get_repository_def(),
+        )
+        alert_on_checks(context)
+        self.cursor = context.cursor
+
+
+@pytest.fixture
+def checks(instance: DagsterInstance, monkeypatch: pytest.MonkeyPatch) -> Checks:
+    monkeypatch.setattr(sensors, "HEARTBEAT_AT", time.max)  # no heartbeat unless a test wants one
+    return Checks(instance)
+
+
+def test_a_failing_check_sends_one_email_and_one_when_it_recovers(
+    checks: Checks, sent: list[Alert]
+) -> None:
+    checks.sense(Status.OK)
+    checks.sense(Status.FAIL)
+    checks.sense()
+    checks.sense(Status.FAIL)
+    checks.sense(Status.WARN)
+
+    assert [(alert.kind, alert.title, alert.body) for alert in sent] == [
+        (Kind.FAIL, CHECK, "it is fail"),
+        (Kind.RECOVERED, CHECK, "it is warn"),
+    ]
+
+
+def test_warnings_wait_for_the_heartbeat_which_comes_once_a_day(
+    checks: Checks, sent: list[Alert], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks.sense(Status.WARN)
+    assert sent == []
+
+    monkeypatch.setattr(sensors, "HEARTBEAT_AT", time.min)
+    checks.sense()
+    checks.sense()
+
+    [alert] = sent
+    assert alert.subject == "[eurogrid] HEARTBEAT 0 fail, 1 warn, 0 ok"
+    assert f"- {CHECK}: it is warn" in alert.body
+
+
+def test_a_check_still_running_keeps_its_status() -> None:
+    before = {CHECK: Status.FAIL}
+    key = AssetCheckKey(AssetKey(["bronze", "actual_load"]), "recent_days_complete")
+    planned = SimpleNamespace(dagster_event=SimpleNamespace(event_specific_data=object()))
+    for event in (None, planned):  # older records have no event
+        running = SimpleNamespace(status=SimpleNamespace(value="PLANNED"), event=event)
+
+        assert check_states({key: running}, before) == ({CHECK: Status.FAIL}, {})
+        assert check_states({key: running}, {}) == ({}, {})

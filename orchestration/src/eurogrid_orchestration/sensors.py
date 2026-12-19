@@ -1,18 +1,32 @@
 """Sensors that turn Dagster events into alerts (ADR 0012)."""
 
+import json
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
+from typing import Any
 
 from dagster import (
+    AssetCheckKey,
+    AssetCheckSeverity,
     DagsterEvent,
     DagsterRunStatus,
     DefaultSensorStatus,
     RunFailureSensorContext,
     RunsFilter,
+    SensorEvaluationContext,
     run_failure_sensor,
+    sensor,
 )
 
-from eurogrid_orchestration.alerts import Alert, EmailSettings, Kind, send
+from eurogrid_orchestration.alerts import (
+    Alert,
+    EmailSettings,
+    Kind,
+    Status,
+    changes,
+    heartbeat,
+    send,
+)
 
 # Set on a run by the step that failed, when the reason matters for the alert.
 FAILURE_TAG = "eurogrid/failure"
@@ -20,6 +34,8 @@ TOKEN_BLOCKED = "token_blocked"  # noqa: S105 - a tag value, not a token
 # ENTSO-E blocks a token for about 10 minutes; every ENTSO-E run in that time fails the same way.
 MUTE_TOKEN_BLOCKED = timedelta(minutes=30)
 WEBSERVER = "http://localhost:3000"
+# After the morning loads (06:00 to 06:45) and the checks of 08:05.
+HEARTBEAT_AT = time(8, 30)
 
 
 def failed_run_alert(
@@ -82,3 +98,64 @@ def _blocked_before(context: RunFailureSensorContext, run_id: str) -> bool:
     ended = {record.dagster_run.run_id: record.end_time or 0.0 for record in blocked}
     this = ended.get(run_id, float("inf"))
     return any(end < this for other, end in ended.items() if other != run_id)
+
+
+def check_name(key: AssetCheckKey) -> str:
+    """For example `bronze/actual_load recent_days_complete`."""
+    return f"{'/'.join(key.asset_key.path)} {key.name}"
+
+
+def check_states(
+    records: Mapping[AssetCheckKey, Any], before: Mapping[str, Status]
+) -> tuple[dict[str, Status], dict[str, str]]:
+    """The status of every check from its latest result, and what the result says.
+
+    A check still running keeps the status it had. A check that could not run fails its run,
+    which the run failure sensor reports.
+    """
+    states, details = {}, {}
+    for key, record in records.items():
+        name = check_name(key)
+        finished = record.status.value in ("SUCCEEDED", "FAILED") and record.event is not None
+        if not finished:  # running: its event is a plan, without a result
+            if name in before:
+                states[name] = before[name]
+            continue
+        evaluation = record.event.dagster_event.event_specific_data
+        if evaluation.passed:
+            states[name] = Status.OK
+        else:
+            warns = evaluation.severity == AssetCheckSeverity.WARN
+            states[name] = Status.WARN if warns else Status.FAIL
+        if evaluation.description:
+            details[name] = evaluation.description
+    return states, details
+
+
+@sensor(
+    name="alert_on_checks",
+    minimum_interval_seconds=60,
+    default_status=DefaultSensorStatus.RUNNING,
+)
+def alert_on_checks(context: SensorEvaluationContext) -> None:
+    """Email when a check starts failing and when it recovers, and the heartbeat once a day.
+
+    The cursor keeps the status that each check had at the last email, so nothing is sent twice.
+    It only moves on once the emails are sent: if the server refuses one, the next tick tries again.
+    """
+    if context.repository_def is None:
+        raise RuntimeError("The sensor needs the repository to list the checks")
+    keys = list(context.repository_def.asset_graph.asset_check_keys)
+    records = context.instance.event_log_storage.get_latest_asset_check_execution_by_key(keys)
+    cursor = json.loads(context.cursor) if context.cursor else {}
+    before = {name: Status(value) for name, value in cursor.get("states", {}).items()}
+    now_states, details = check_states(records, before)
+    settings = EmailSettings.from_env()
+    for alert in changes(before, now_states, details):
+        send(alert, settings)
+    now, last_heartbeat = datetime.now(UTC), cursor.get("heartbeat")
+    if now.time() >= HEARTBEAT_AT and last_heartbeat != str(now.date()):
+        send(heartbeat(now_states, details, now), settings)
+        last_heartbeat = str(now.date())
+    states = {name: str(status) for name, status in now_states.items()}
+    context.update_cursor(json.dumps({"states": states, "heartbeat": last_heartbeat}))
