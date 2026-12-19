@@ -23,6 +23,9 @@ x-dagster: &dagster
     RAW_S3_ACCESS_KEY: ${RAW_S3_ACCESS_KEY:?}
     RAW_S3_SECRET_KEY: ${RAW_S3_SECRET_KEY:?}
     ENTSOE_API_TOKEN: ${ENTSOE_API_TOKEN:-}
+    ALERT_SMTP_USER: ${ALERT_SMTP_USER:-}
+    ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
+    ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
 
 # Optional settings from .env. Empty means the default.
 x-simulator-settings: &simulator-settings
