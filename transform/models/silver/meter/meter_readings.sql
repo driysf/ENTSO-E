@@ -1,4 +1,9 @@
-{{ config(lookback_days=var("meter_lookback_days"), unique_key=["event_id"], window_column="event_time_utc") }}
+{{ config(
+    lookback_days=var("meter_lookback_days"),
+    events_kept_days=var("meter_events_kept_days"),
+    unique_key=["event_id"],
+    window_column="event_time_utc",
+) }}
 
 -- Every meter and inverter event once, on time or quarantined, with its clock corrected and the
 -- energy since the device's previous reading (ADR 0013).

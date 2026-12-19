@@ -1,4 +1,8 @@
-{{ config(lookback_days=var("meter_lookback_days"), unique_key=["zone", "device_type", "ts_utc"]) }}
+{{ config(
+    lookback_days=var("meter_lookback_days"),
+    events_kept_days=var("meter_events_kept_days"),
+    unique_key=["zone", "device_type", "ts_utc"],
+) }}
 
 -- Energy of the simulated meters and inverters per zone and quarter-hour (UTC), so that gold can
 -- set them beside ENTSO-E's zones (ADR 0013). A reading's energy counts in the quarter-hour of the

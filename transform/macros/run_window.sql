@@ -7,6 +7,11 @@
 
   A model with its own `lookback_days` config (the meter models) is too large for "everything": a
   first run or a rebuild covers its lookback, and older days are built by naming them.
+
+  A model with an `events_kept_days` config reads events that the nightly maintenance deletes
+  after that many days (ADR 0013). Its window never starts earlier than the second-oldest kept
+  day, whose readings still have their previous reading: rebuilding a day whose events are gone
+  would empty it.
 #}
 {% macro run_window() %}
 {%- set first, last = var("start_day"), var("end_day") -%}
@@ -16,10 +21,12 @@
 {%- if (first is none) != (last is none) -%}
     {{ exceptions.raise_compiler_error("Set both start_day and end_day, or neither") }}
 {%- elif first is not none -%}
-    {{ return({
-        "start": "timestamptz '" ~ first ~ " 00:00:00+00'",
-        "end": "timestamptz '" ~ last ~ " 00:00:00+00' + interval 1 day",
-    }) }}
+    {%- set start = "timestamptz '" ~ first ~ " 00:00:00+00'" -%}
+    {%- set kept = config.get("events_kept_days") -%}
+    {%- if kept is not none -%}
+        {%- set start = "greatest(" ~ start ~ ", current_date - interval " ~ ((kept | int) - 1) ~ " day)" -%}
+    {%- endif -%}
+    {{ return({"start": start, "end": "timestamptz '" ~ last ~ " 00:00:00+00' + interval 1 day"}) }}
 {%- elif everything and own_lookback is none -%}
     {{ return({"start": none, "end": none}) }}
 {%- else -%}

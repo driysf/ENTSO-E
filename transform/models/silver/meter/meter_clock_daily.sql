@@ -1,4 +1,9 @@
-{{ config(lookback_days=var("meter_lookback_days"), unique_key=["device_id", "day"], window_column="day") }}
+{{ config(
+    lookback_days=var("meter_lookback_days"),
+    events_kept_days=var("meter_events_kept_days"),
+    unique_key=["device_id", "day"],
+    window_column="day",
+) }}
 
 -- What each device's clock did on each day it sent something, and how its events were corrected
 -- (ADR 0013). A day is the UTC day of arrival, as in meter_readings.

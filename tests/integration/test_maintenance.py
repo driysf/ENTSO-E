@@ -11,6 +11,7 @@ from eurogrid_orchestration.maintenance import (
     KEEP_ORPHAN_FILES,
     all_tables,
     compact,
+    delete_old_events,
     expire_snapshots,
     remove_orphan_files,
     rewrite_manifests,
@@ -18,7 +19,11 @@ from eurogrid_orchestration.maintenance import (
 )
 from eurogrid_streaming.bronze.job import CATALOG
 from pyiceberg.catalog import Catalog
+from pyiceberg.partitioning import PartitionField, PartitionSpec
+from pyiceberg.schema import Schema
 from pyiceberg.table import Table
+from pyiceberg.transforms import DayTransform
+from pyiceberg.types import NestedField, TimestamptzType
 from pyspark.sql import SparkSession
 
 pytestmark = pytest.mark.integration
@@ -115,3 +120,32 @@ def delete_orphans_with_action(
         .execute()
     )
     return [str(location) for location in result.orphanFileLocations()]
+
+
+@pytest.fixture
+def daily_table(catalog: Catalog) -> Iterator[Table]:
+    """A table split by day, with one file on each of three days."""
+    namespace = f"maintenance_test_{uuid.uuid4().hex[:8]}"
+    catalog.create_namespace(namespace)
+    schema = Schema(NestedField(1, "event_time", TimestamptzType(), required=False))
+    day = PartitionField(1, 1000, DayTransform(), "event_time_day")
+    created = catalog.create_table((namespace, "events"), schema, partition_spec=PartitionSpec(day))
+    first = datetime(2026, 11, 1, 12, tzinfo=UTC)
+    times = [first + timedelta(days=day, minutes=minute) for day in range(3) for minute in range(5)]
+    created.append(pa.table({"event_time": times}, schema=schema.as_arrow()))
+    yield created
+    catalog.purge_table((namespace, "events"))
+    catalog.drop_namespace(namespace)
+
+
+def test_old_events_go_by_whole_days_without_rewriting_the_rest(
+    session: SparkSession, daily_table: Table
+) -> None:
+    name = ".".join(daily_table.name())
+    kept_files = sorted(data_files(daily_table))[1:]
+
+    delete_old_events(session, name, "event_time", datetime(2026, 11, 2, tzinfo=UTC))
+
+    days = {t.date().day for t in daily_table.refresh().scan().to_arrow()["event_time"].to_pylist()}
+    assert days == {2, 3}
+    assert sorted(data_files(daily_table)) == kept_files

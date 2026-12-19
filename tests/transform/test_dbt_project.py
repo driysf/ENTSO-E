@@ -215,3 +215,23 @@ def test_meter_models_correct_clocks_count_energy_and_pass_their_tests(
     [(_, inverter_import, generated, _), (_, meter_import, _, resets)] = query(lakehouse, energy)
     assert (inverter_import, resets) == (None, 1)
     assert float(str(generated)) > 0 and float(str(meter_import)) > 0
+
+
+def test_meter_backfill_leaves_days_whose_events_are_gone(dbt: Dbt, lakehouse: Path) -> None:
+    """Their quarter-hours are kept, but their events are not: rebuilding them would empty them."""
+    assert dbt("run", "--select", "+path:models/silver/meter").success
+    old = TODAY - timedelta(days=40)
+    query(
+        lakehouse,
+        f"""
+        insert into silver.meter_energy_15min (zone, device_type, ts_utc, devices, import_wh)
+        values ('IT_NORTH', 'meter', '{old} 12:00+00', 1, 42)
+        """,
+    )
+
+    assert dbt("run", "--select", "+path:models/silver/meter", *days(old, TODAY)).success
+
+    kept = f"select import_wh from silver.meter_energy_15min where ts_utc::date = '{old}'"
+    assert query(lakehouse, kept) == [(42,)]
+    rebuilt = "select min(ts_utc)::date from silver.meter_energy_15min where ts_utc::date > '{}'"
+    assert query(lakehouse, rebuilt.format(old)) == [(TODAY - timedelta(days=2),)]

@@ -1,4 +1,5 @@
-"""Iceberg maintenance with Spark: compaction, manifest rewrites, snapshot expiry, orphan files.
+"""Iceberg maintenance with Spark: old meter events, compaction, manifest rewrites, snapshot expiry,
+orphan files.
 
 PyIceberg cannot compact, so each run starts Spark inside its own process and stops it at the end.
 """
@@ -30,6 +31,16 @@ KEEP_SNAPSHOTS = timedelta(days=3)
 # Files that no snapshot uses, left by writes that failed. A write in progress has not committed its
 # files yet either, so only files older than any write could take are removed.
 KEEP_ORPHAN_FILES = KEEP_SNAPSHOTS
+# Meter events, about 8.6 million a day, are kept for the last 30 whole days and today; their
+# quarter-hours and clock days in silver are kept for good (ADR 0013). dbt's
+# meter_events_kept_days must match: the meter models never rebuild a day whose events are gone.
+KEEP_EVENTS = timedelta(days=30)
+EVENT_TABLES = {
+    f"{NAMESPACE}.{STREAMING.readings}": "event_time",
+    f"{NAMESPACE}.{STREAMING.quarantine}": "arrived_at",
+    f"{NAMESPACE}.{STREAMING.rejected}": "arrived_at",
+    "silver.meter_readings": "event_time_utc",
+}
 COMPACTION_OPTIONS = {
     "min-input-files": "5",
     # Apply rows deleted by silver rebuilds, and drop delete files that no longer apply to any file.
@@ -49,6 +60,24 @@ def spark() -> Iterator[SparkSession]:
         yield session
     finally:
         session.stop()
+
+
+def events_cutoff(now: datetime) -> datetime:
+    """The first moment whose meter events are kept: midnight UTC, `KEEP_EVENTS` days ago."""
+    today = datetime.combine(now.astimezone(UTC).date(), datetime.min.time(), UTC)
+    return today - KEEP_EVENTS
+
+
+def delete_old_events(
+    session: SparkSession, table: str, column: str, before: datetime
+) -> dict[str, Any]:
+    """Delete the rows before a moment. In a table split by days of `column`, that drops whole
+    days without rewriting a file; their files go once the snapshots that use them expire."""
+    moment = before.astimezone(UTC).strftime("%Y-%m-%d %H:%M:%S")
+    # The table and column come from EVENT_TABLES, the moment from a datetime: none from outside.
+    statement = f"DELETE FROM {CATALOG}.{table} WHERE {column} < TIMESTAMP '{moment}'"  # noqa: S608
+    session.sql(statement)
+    return {"deleted_before": moment}
 
 
 def compact(session: SparkSession, table: str) -> dict[str, Any]:
@@ -111,10 +140,14 @@ def compact_streaming_tables(context: OpExecutionContext) -> None:
 # The pool of the dbt models: silver tables are never compacted while dbt writes them.
 @op(pool="dbt")
 def maintain_all_tables(context: OpExecutionContext) -> None:
-    """Compact every table, merge its manifests, expire old snapshots and remove orphan files."""
+    """Delete old meter events, then compact every table, merge its manifests, expire old
+    snapshots and remove orphan files."""
     now = datetime.now(UTC)
     with spark() as session:
         for table in all_tables(connect(CatalogSettings.from_env())):
+            if table in EVENT_TABLES:
+                deleted = delete_old_events(session, table, EVENT_TABLES[table], events_cutoff(now))
+                context.log.info(f"{table}: {deleted}")
             context.log.info(f"{table}: {compact(session, table)}")
             context.log.info(f"{table}: {rewrite_manifests(session, table)}")
             context.log.info(f"{table}: {expire_snapshots(session, table, now - KEEP_SNAPSHOTS)}")
@@ -130,7 +163,8 @@ def compact_streaming() -> None:
 
 @job
 def maintain_lakehouse() -> None:
-    """Daily: compact all tables, expire old snapshots and remove orphan files."""
+    """Daily: delete old meter events, compact all tables, expire old snapshots and remove orphan
+    files."""
     maintain_all_tables()
 
 

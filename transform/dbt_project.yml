@@ -35,6 +35,8 @@ vars:
   # Meter readings (ADR 0013). About 8.6 million events a day, so their models recompute only
   # yesterday and today: that covers events up to 6 hours late and Kafka's 2 days.
   meter_lookback_days: 1
+  # The nightly maintenance deletes meter events older than this many days (ADR 0013).
+  meter_events_kept_days: 30
   # A device's clock is right within this many seconds; Rome's time sent as UTC is within it of
   # Rome's offset; a median offset that moved more than drift_s in a day is drifting.
   clock_tolerance_s: 60
