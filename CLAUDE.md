@@ -68,7 +68,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make record-entsoe` / `make test-recorded`: record real ENTSO-E responses (git-ignored) and test the parser on them
 - `make entsoe-fixtures`: make the committed ENTSO-E fixtures from the recordings, with generated values
 - `make smoke`: run the integration smoke test against the running stack
-- `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack
+- `make stream` / `make stream-down`: start/stop the streaming services on top of the local stack, and their checks
 - `make replay START=... END=...`: simulate a past period into the replay tables, next to the live one
 - `make stream-smoke`: run the Kafka integration tests
 - `make soak HOURS=10 REFETCH_AFTER=3`: watch the running stream for hours and judge it (ADR 0010)
@@ -115,7 +115,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - [x] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
       late and out-of-order events, occasional bad records)
 - [x] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
-- [ ] Data contracts on bronze; quality checks + alerting on stale/missing data
+- [x] Data contracts on bronze; quality checks + alerting on stale/missing data
 **Done when:** the stream runs continuously, bad records land in the DLQ, and throughput is measured and documented.
 
 ### Phase 3: cloud + CI/CD

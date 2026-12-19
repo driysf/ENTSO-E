@@ -1,6 +1,6 @@
 # 0012: Data quality checks and alerting
 
-- Status: accepted for the batch tables; the stream checks follow the soak test (ADR 0010)
+- Status: accepted
 - Date: 2026-12-19
 
 ## Context
@@ -61,10 +61,32 @@ account. Subjects start with `[eurogrid] FAIL`, `[eurogrid] RECOVERED` or `[euro
 
 The cursor only moves on once the emails are sent. If Gmail refuses one, the next tick sends it again.
 
-### Stream checks (after the soak test)
-Freshness, volume, rejected and quarantine rates and lag of the meter readings, every 5 minutes. Their thresholds will
-come from the rates the soak test measures. `make stream-down` will turn them off, so a deliberate stop does not alert;
-an unexpected one does.
+### Stream checks, every 5 minutes while the stream runs
+Five checks on `bronze.meter_readings`, which Spark writes, so Dagster knows it as an external asset. One run reads the
+last hour of the readings, quarantine and rejected tables once, and asks Kafka for its end offsets. Their thresholds
+come from the soak tests (ADR 0010): 100 messages a second, 0.70% quarantined, 0.50% rejected.
+
+| Check | Fails when |
+|---|---|
+| `stream_fresh` | The newest batch started more than 5 minutes ago |
+| `stream_volume` | Fewer than half the expected messages (45,000 of 90,000) arrived in 15 minutes |
+| `quarantine_rate` | More than 2% of the last hour's messages went to quarantine, about 3 times the soak's rate |
+| `rejected_rate` | More than 1.5% of them broke the contract, 3 times the soak's rate |
+| `stream_lag` | Kafka holds more than 60,000 messages (10 minutes) that are not in the tables yet |
+
+- **The windows end 5 minutes ago.** With a batch a minute, what arrived later may not be written yet.
+- **A rate needs at least 10,000 messages**, about 2 minutes of the stream. With fewer, it says little, so the rate
+  checks pass and say they did not judge; the volume check fails instead.
+- **Lag is measured against the tables, not Spark's checkpoint.** The highest offset stored per partition, in any of
+  the three tables, is what has really been written; the checkpoint is in the stream job's volume, which Dagster
+  cannot read.
+- **`make stream` starts their schedule and `make stream-down` and `make down` stop it**, with the Dagster CLI, so a
+  deliberate stop does not alert and a crash does. The schedule is off by default, since `make up` starts no stream.
+  The same five checks then keep their last state until the stream runs again.
+
+On 2026-12-19, with the live stream: a run took 5 seconds and every check passed. The stream job was then stopped
+without `make stream-down`; the next run, 9 minutes later, failed `stream_fresh` and `stream_lag` and the sensor
+sent their FAIL alerts.
 
 ## Consequences
 - Turning the stack on after a pause sends FAIL emails for the days it missed, then RECOVERED once the schedules
