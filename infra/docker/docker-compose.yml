@@ -48,6 +48,8 @@ x-spark-settings: &spark-settings
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   SPARK_CORES: 2
   SPARK_MEMORY: 1g # for the JVM; Python workers and RocksDB come on top
+  # glibc otherwise keeps up to 8 memory pools per core, which RocksDB's threads fill and never return.
+  MALLOC_ARENA_MAX: 2
   TRIGGER_S: ${TRIGGER_S:-}
   MAX_MINUTES_AHEAD: ${MAX_MINUTES_AHEAD:-}
   MAX_MINUTES_BEHIND: ${MAX_MINUTES_BEHIND:-}

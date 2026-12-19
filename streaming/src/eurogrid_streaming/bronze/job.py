@@ -145,11 +145,25 @@ class Job:
         return writer.trigger(processingTime=f"{self.trigger_s} seconds")
 
 
+# The heap has its own limit, `spark.driver.memory`. These cap what the JVM keeps beside it, so that
+# the container's limit holds (see the memory budget in ADR 0010).
+JVM_LIMITS = "-XX:MaxMetaspaceSize=384m -XX:ReservedCodeCacheSize=240m -XX:MaxDirectMemorySize=256m"
+
+
 def spark_session(catalog: CatalogSettings, *, cores: int, memory: str, jars: str) -> SparkSession:
     """Start Spark inside this process, with the Iceberg catalog."""
+    builder = SparkSession.builder.appName("meter-readings").master(f"local[{cores}]")
+    for key, value in spark_config(catalog, memory=memory, jars=jars).items():
+        builder = builder.config(key, value)
+    return builder.getOrCreate()
+
+
+def spark_config(catalog: CatalogSettings, *, memory: str, jars: str) -> dict[str, str]:
+    """Spark's settings: memory limits, the Iceberg catalog and the state store."""
     name = f"spark.sql.catalog.{CATALOG}"
-    config = {
-        "spark.driver.memory": memory,
+    return {
+        "spark.driver.memory": memory,  # the JVM's -Xmx
+        "spark.driver.extraJavaOptions": JVM_LIMITS,
         "spark.driver.extraClassPath": jars,
         "spark.ui.enabled": "false",
         "spark.ui.showConsoleProgress": "false",
@@ -171,10 +185,6 @@ def spark_session(catalog: CatalogSettings, *, cores: int, memory: str, jars: st
         "spark.sql.streaming.stateStore.rocksdb.boundedMemoryUsage": "true",
         "spark.sql.streaming.stateStore.rocksdb.maxMemoryUsageMB": "200",
     }
-    builder = SparkSession.builder.appName("meter-readings").master(f"local[{cores}]")
-    for key, value in config.items():
-        builder = builder.config(key, value)
-    return builder.getOrCreate()
 
 
 def watch(

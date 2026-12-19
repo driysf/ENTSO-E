@@ -1,7 +1,8 @@
 from datetime import timedelta
 from pathlib import Path
 
-from eurogrid_streaming.bronze.job import Job, batch_summary
+from eurogrid_ingestion.catalog import CatalogSettings
+from eurogrid_streaming.bronze.job import Job, batch_summary, spark_config
 from eurogrid_streaming.bronze.tables import Tables
 
 REQUIRED = {
@@ -87,3 +88,19 @@ def test_a_query_without_state_or_source_metrics_still_has_a_summary() -> None:
 
     assert (summary["ids"], summary["rocksdb_file_bytes"], summary["dropped_late"]) == (0, 0, 0)
     assert (summary["offsets_behind"], summary["written"]) == (None, -1)
+
+
+def test_spark_caps_the_heap_and_what_the_jvm_keeps_beside_it() -> None:
+    catalog = CatalogSettings(uri="http://catalog", warehouse="lakehouse")
+
+    config = spark_config(catalog, memory="1g", jars="/jars/*")
+
+    assert config["spark.driver.memory"] == "1g"
+    options = config["spark.driver.extraJavaOptions"].split()
+    assert {option.split("=")[0] for option in options} == {
+        "-XX:MaxMetaspaceSize",
+        "-XX:ReservedCodeCacheSize",
+        "-XX:MaxDirectMemorySize",
+    }
+    assert config["spark.sql.streaming.stateStore.rocksdb.boundedMemoryUsage"] == "true"
+    assert config["spark.sql.streaming.stateStore.rocksdb.maxMemoryUsageMB"] == "200"
