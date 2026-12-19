@@ -17,6 +17,7 @@ from eurogrid_ingestion.catalog import CatalogSettings, connect
 from pyiceberg.catalog import Catalog
 
 from eurogrid_streaming.bronze.job import Job, spark_session, watch
+from eurogrid_streaming.bronze.memory import JvmMBeans, memory_summary
 from eurogrid_streaming.bronze.tables import Tables, create_tables
 from eurogrid_streaming.publisher import KafkaPublisher
 from eurogrid_streaming.runner import Runner
@@ -58,7 +59,13 @@ def main() -> None:
             jars=os.environ["SPARK_JARS"],
         )
         try:
-            watch(job.start(spark), threading.Event(), once=True)
+            beans = JvmMBeans(spark)
+            watch(
+                job.start(spark),
+                threading.Event(),
+                once=True,
+                memory=lambda: memory_summary(beans),
+            )
         finally:
             spark.stop()
     log.info("Replay stored in bronze.%s and the tables next to it", job.tables.readings)

@@ -42,7 +42,7 @@ explicit_package_bases = true
 mypy_path = ["ingestion/src", "orchestration/src", "streaming/src"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "defusedxml.*", "jsonschema.*"] # ship no type information
+module = ["pyarrow.*", "defusedxml.*", "jsonschema.*", "py4j.*"] # ship no type information
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

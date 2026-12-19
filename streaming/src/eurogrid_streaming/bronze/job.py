@@ -4,13 +4,15 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from eurogrid_ingestion.catalog import CatalogSettings
+from py4j.protocol import Py4JError
 from pyiceberg.schema import Schema
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.streaming.query import StreamingQuery
@@ -176,15 +178,26 @@ def spark_session(catalog: CatalogSettings, *, cores: int, memory: str, jars: st
 
 
 def watch(
-    queries: Iterable[StreamingQuery], stop: threading.Event, *, once: bool, every_s: float = 5
+    queries: Iterable[StreamingQuery],
+    stop: threading.Event,
+    *,
+    once: bool,
+    every_s: float = 5,
+    memory: Callable[[], Mapping[str, Any]] | None = None,
+    memory_every_s: float = 60,
 ) -> None:
     """Report until `stop` is set, or until all queries are done if they run once.
 
-    Fail as soon as one query fails, so that all are restarted.
+    Fail as soon as one query fails, so that all are restarted. Log `memory` every
+    `memory_every_s` seconds.
     """
     queries = list(queries)
     seen: dict[str, int] = {}
+    memory_at = float("-inf")
     while not stop.wait(every_s):
+        if memory and time.monotonic() - memory_at >= memory_every_s:
+            memory_at = time.monotonic()
+            _report_memory(memory)
         for query in queries:
             if error := query.exception():
                 raise error
@@ -196,6 +209,13 @@ def watch(
                     _report(progress)
         if once and not any(query.isActive for query in queries):
             return
+
+
+def _report_memory(memory: Callable[[], Mapping[str, Any]]) -> None:
+    try:
+        log.info("memory %s", json.dumps(memory()))
+    except (Py4JError, OSError) as error:  # only the numbers are missing: the job goes on
+        log.warning("Could not read the memory: %s", error)
 
 
 def _report(progress: Mapping[str, Any]) -> None:

@@ -8,6 +8,7 @@ import threading
 from eurogrid_ingestion.catalog import CatalogSettings, connect
 
 from eurogrid_streaming.bronze.job import Job, spark_session, watch
+from eurogrid_streaming.bronze.memory import JvmMBeans, memory_summary
 from eurogrid_streaming.bronze.tables import create_tables
 
 
@@ -30,7 +31,8 @@ def main() -> None:
     )
     queries = job.start(spark)
     try:
-        watch(queries, stop, once=job.once)
+        beans = JvmMBeans(spark)
+        watch(queries, stop, once=job.once, memory=lambda: memory_summary(beans))
     finally:
         for query in queries:
             query.stop()
