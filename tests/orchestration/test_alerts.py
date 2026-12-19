@@ -1,3 +1,4 @@
+import smtplib
 from datetime import UTC, datetime
 from email.message import EmailMessage
 from unittest.mock import MagicMock
@@ -9,6 +10,7 @@ from eurogrid_orchestration.alerts import (
     Kind,
     Status,
     changes,
+    deliver,
     heartbeat,
     send,
 )
@@ -101,3 +103,24 @@ def test_the_heartbeat_lists_failures_first_and_counts_every_status() -> None:
 
 
 AT = datetime(2026, 12, 19, 8, 30, tzinfo=UTC)
+
+
+def test_a_refused_email_is_tried_again_alone_and_the_ones_before_it_are_not() -> None:
+    before = {"a": Status.OK, "b": Status.OK, "c": Status.FAIL}
+    now = {"a": Status.FAIL, "b": Status.FAIL, "c": Status.OK, "d": Status.FAIL}
+    alerts = changes(before, now, {})
+    sent: list[str] = []
+
+    def refuse_b(alert: Alert) -> None:
+        if alert.title == "b":
+            raise smtplib.SMTPDataError(554, b"refused")
+        sent.append(alert.title)
+
+    remembered, all_sent = deliver(alerts, before, now, refuse_b)
+
+    assert (sent, all_sent) == (["a"], False)
+    assert remembered == {"a": Status.FAIL, "b": Status.OK, "c": Status.FAIL}  # d never seen
+    retried = changes(remembered, now, {})
+    assert [alert.title for alert in retried] == ["b", "c", "d"]
+    remembered, all_sent = deliver(retried, remembered, now, lambda alert: None)
+    assert (remembered, all_sent) == (now, True)

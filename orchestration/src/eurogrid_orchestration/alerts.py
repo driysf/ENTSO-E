@@ -8,7 +8,7 @@ import logging
 import os
 import smtplib
 import ssl
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from email.message import EmailMessage
@@ -110,6 +110,33 @@ def changes(
         elif was is Status.FAIL and status is not Status.FAIL:
             alerts.append(Alert(Kind.RECOVERED, check, details.get(check, "") or "Passes again."))
     return alerts
+
+
+def deliver(
+    alerts: Sequence[Alert],
+    before: Mapping[str, Status],
+    now: Mapping[str, Status],
+    send_one: Callable[[Alert], None],
+) -> tuple[dict[str, Status], bool]:
+    """Send the alerts in order, stopping at the first the server refuses.
+
+    Return the status to remember for each check, and whether every alert went out. A check whose
+    email did not go keeps its old status, so the next try sends that email, and only that one.
+    """
+    remembered = {**before, **now}
+    for alert in alerts:  # until its email goes out, a check stays as it was
+        if alert.title in before:
+            remembered[alert.title] = before[alert.title]
+        else:
+            remembered.pop(alert.title, None)
+    for alert in alerts:
+        try:
+            send_one(alert)
+        except (smtplib.SMTPException, OSError):
+            log.exception("Could not send %s; the next try sends it again", alert.subject)
+            return remembered, False
+        remembered[alert.title] = now[alert.title]
+    return remembered, True
 
 
 def heartbeat(now: Mapping[str, Status], details: Mapping[str, str], at: datetime) -> Alert:

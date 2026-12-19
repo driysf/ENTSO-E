@@ -1,6 +1,8 @@
 """Sensors that turn Dagster events into alerts (ADR 0012)."""
 
 import json
+import logging
+import smtplib
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
@@ -24,9 +26,12 @@ from eurogrid_orchestration.alerts import (
     Kind,
     Status,
     changes,
+    deliver,
     heartbeat,
     send,
 )
+
+log = logging.getLogger(__name__)
 
 # Set on a run by the step that failed, when the reason matters for the alert.
 FAILURE_TAG = "eurogrid/failure"
@@ -141,7 +146,8 @@ def alert_on_checks(context: SensorEvaluationContext) -> None:
     """Email when a check starts failing and when it recovers, and the heartbeat once a day.
 
     The cursor keeps the status that each check had at the last email, so nothing is sent twice.
-    It only moves on once the emails are sent: if the server refuses one, the next tick tries again.
+    It moves on with each email that goes out. If the server refuses one, the tick stops there and
+    still succeeds, keeping what was sent; the next tick sends the rest.
     """
     if context.repository_def is None:
         raise RuntimeError("The sensor needs the repository to list the checks")
@@ -151,11 +157,21 @@ def alert_on_checks(context: SensorEvaluationContext) -> None:
     before = {name: Status(value) for name, value in cursor.get("states", {}).items()}
     now_states, details = check_states(records, before)
     settings = EmailSettings.from_env()
-    for alert in changes(before, now_states, details):
-        send(alert, settings)
+    alerts = changes(before, now_states, details)
+    remembered, all_sent = deliver(alerts, before, now_states, lambda a: send(a, settings))
     now, last_heartbeat = datetime.now(UTC), cursor.get("heartbeat")
-    if now.time() >= HEARTBEAT_AT and last_heartbeat != str(now.date()):
-        send(heartbeat(now_states, details, now), settings)
-        last_heartbeat = str(now.date())
-    states = {name: str(status) for name, status in now_states.items()}
+    if all_sent and now.time() >= HEARTBEAT_AT and last_heartbeat != str(now.date()):
+        summary = heartbeat(now_states, details, now)
+        if _sent(summary, settings):
+            last_heartbeat = str(now.date())
+    states = {name: str(status) for name, status in remembered.items()}
     context.update_cursor(json.dumps({"states": states, "heartbeat": last_heartbeat}))
+
+
+def _sent(alert: Alert, settings: EmailSettings | None) -> bool:
+    try:
+        send(alert, settings)
+    except (smtplib.SMTPException, OSError):
+        log.exception("Could not send %s; the next tick sends it again", alert.subject)
+        return False
+    return True
