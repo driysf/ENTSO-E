@@ -149,11 +149,24 @@ earlier version of this ADR said 137. It divided the messages of the first live 
 began with 214,049 messages that had waited 74 minutes in Kafka; minute by minute it also read 100 a second. A batch
 is at most 500,000 events, so catching up after a long stop takes little memory.
 
-**Memory:** the job is limited to 3 GB: 1 GB for the JVM, 200 MB for RocksDB, and Python workers on top. At the end of a
-live run of 2 hours 17 minutes it used 2.3 GB, with 1.1 million IDs in its state. Spark keeps an ID until the watermark,
-itself 2 h 15 min behind, passes the event time plus 2 h 15 min: about 4.5 hours of IDs, so the state grows to about
-1.6 million at the live rate before it levels off. RocksDB may use only 200 MB of memory, so the rest of the state is on
-disk. A run longer than 4.5 hours has not been measured yet.
+**Memory:** the container is limited to 3 GB. Spark keeps an ID until the watermark, itself 2 h 15 min behind, passes the
+event time plus 2 h 15 min: about 4.5 hours of IDs, so the state grows to about 1.6 million at the live rate before it
+levels off. The budget, with what the replay soak below measured once the state had levelled off:
+
+| Part | Limit | Measured |
+|---|---|---|
+| JVM heap | 1 GiB (`-Xmx`, from `SPARK_MEMORY`) | 215 to 274 MiB after a collection; G1 kept up to 950 MiB committed |
+| RocksDB, the state in memory | 200 MB (`boundedMemoryUsage`) | 201 MiB; the rest of the state is on disk, 70 MiB of files |
+| Classes and compiled code | 384 MiB of metaspace, 240 MiB of code cache | 367 MiB together |
+| Direct buffers | 256 MiB | 3 MiB |
+| Thread stacks and the C allocator | 2 malloc pools (`MALLOC_ARENA_MAX`) | the rest of what the JVM holds outside its heap: 1,135 MiB in all |
+| Python driver and workers | none | 690 MiB, flat |
+| Container | 3 GiB | peak 2.49 GiB |
+
+The heap is what can still grow: if it committed its whole 1 GiB, the container would reach about 2.8 GiB, still
+under its limit. The rest levelled off with the state. Each minute the job logs these numbers (`memory` lines),
+because the container's total alone hides whether the heap or the memory beside it grows. A live run of 2 hours 17
+minutes, with 1.1 million IDs, ended at 2.3 GB.
 
 **Correctness of the live run:** every one of the 1,124,256 messages was in exactly one place (readings,
 quarantine, rejected, or dropped as a copy), with no event_id twice in the readings. One event_id was in both readings
@@ -175,6 +188,24 @@ The stream read 540,178 events, a steady 100 a second: 1,000 devices, one readin
 98.70% went to the readings, 0.70% to quarantine and 0.50% to rejected and the dead-letter topic; the 0.10% left
 are copies the dedup dropped. No event was dropped as late. At this rate the state should level off at about 1.6
 million IDs. The checkpoints stayed between 183 and 313 MiB.
+
+**Replay soak** (`make soak-replay`), on 2026-12-19: 12 hours of event time (2026-12-09, 00:00 to 12:00 UTC), 4,327,371
+events in 723 batches of 6,000, one live minute each. Spark read them in 33 minutes. The dedup state follows the event
+time, so it filled and levelled off as it would live, in a fraction of the time. The 60-day ENTSO-E re-fetch ran
+during it.
+
+| Criterion | Result | |
+|---|---|---|
+| The state levels off | 1,588,502 IDs at the end, 0.4% change over the last 180 batches (3 hours live) | pass |
+| Memory stays below 2.7 GiB and flat | peak 2.49 GiB, the last third no higher than before | pass |
+| Batches finish within the 60 s trigger | p95 4.1 s at most (readings 3.1, quarantine 4.1, rejected 4.1, DLQ 2.7) | pass |
+| Lag stays bounded | a replay starts with every event waiting | not judged |
+| No restarts or OOM kills | none; the replay ended with exit code 0 | pass |
+| Batch runs succeed | 30 runs: the re-fetch of 3 × 60 days, an hourly compaction and the hourly checks | pass |
+
+The rates matched the live run: 98.77% readings, 0.63% quarantine, 0.50% rejected. A replay cannot show what
+follows the clock rather than the events: credential renewals, Kafka's retention, or RocksDB's maintenance between
+batches. The live runs above covered credentials; the others need a live run longer than 4.5 hours.
 
 **Credentials:** the catalog's storage credentials last one hour. Each table's S3 client asked for new ones about every
 30 minutes, and writes continued past two expiries without a gap or a restart. At the first renewal Iceberg also logged
