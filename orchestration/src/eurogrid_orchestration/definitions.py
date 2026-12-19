@@ -12,11 +12,12 @@ from eurogrid_orchestration.maintenance import (
 )
 from eurogrid_orchestration.resources import RESOURCES
 from eurogrid_orchestration.schedules import SCHEDULES
+from eurogrid_orchestration.sensors import alert_on_failed_runs
 
 defs = Definitions(
     assets=[*ASSETS, dbt_models],
     resources={**RESOURCES, "dbt": DbtCliResource(project_dir=DBT_PROJECT)},
     jobs=[compact_streaming, maintain_lakehouse],
     schedules=[*SCHEDULES, *MAINTENANCE_SCHEDULES],
-    sensors=[AUTOMATION],
+    sensors=[AUTOMATION, alert_on_failed_runs],
 )

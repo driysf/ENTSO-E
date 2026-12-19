@@ -1,5 +1,6 @@
 import threading
 from collections import Counter
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -21,6 +22,7 @@ from eurogrid_ingestion.open_meteo.models import ObservedWeather, WeatherDataset
 from eurogrid_ingestion.zones import Zone
 from eurogrid_orchestration.assets import PAST_DAYS, bronze_asset, load_zones
 from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
+from eurogrid_orchestration.sensors import FAILURE_TAG, TOKEN_BLOCKED
 from pyiceberg.catalog import Catalog
 
 DAY = "2026-01-15"
@@ -100,9 +102,10 @@ def run(
     client: FakeClient,
     *,
     raise_on_error: bool = True,
+    instance: DagsterInstance | None = None,
     **config: Any,
 ) -> ExecuteInProcessResult:
-    with DagsterInstance.ephemeral() as instance:
+    with DagsterInstance.ephemeral() if instance is None else nullcontext(instance) as instance:
         return materialize(
             [asset],
             partition_key=DAY,
@@ -233,7 +236,12 @@ def test_a_blocked_token_is_not_tried_again(
     retried: AssetsDefinition, catalog: Catalog, client: FakeClient
 ) -> None:
     client.errors = [TokenBlockedError("ENTSO-E blocked the token (HTTP 429)")]
-    result = run(retried, catalog, client, raise_on_error=False)
+    with DagsterInstance.ephemeral() as instance:
+        result = run(retried, catalog, client, raise_on_error=False, instance=instance)
+        stored_run = instance.get_run_by_id(result.run_id)
+
+    assert stored_run is not None
+    assert stored_run.tags[FAILURE_TAG] == TOKEN_BLOCKED  # for the alert
 
     assert not result.success
     assert retries(result) == 0

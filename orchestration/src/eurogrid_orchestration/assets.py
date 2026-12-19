@@ -39,6 +39,8 @@ from eurogrid_ingestion.open_meteo import parser as open_meteo_parser
 from eurogrid_ingestion.open_meteo.client import MAX_DAYS_PER_REQUEST
 from eurogrid_ingestion.zones import Zone
 
+from eurogrid_orchestration.sensors import FAILURE_TAG, TOKEN_BLOCKED
+
 FIRST_DAY = "2025-01-01"
 MAX_DAYS_PER_RUN = 28  # two full Open-Meteo requests per zone
 ENTSOE_DAYS_PER_REQUEST = 30  # a request takes about 18 s, however many days it covers (ADR 0004)
@@ -122,6 +124,7 @@ def bronze_asset(
         try:
             loaded = load_zones(load, parallel_requests)
         except TokenBlockedError as error:  # a retry would only keep the token blocked
+            context.instance.add_run_tags(context.run.run_id, {FAILURE_TAG: TOKEN_BLOCKED})
             raise Failure(str(error), allow_retries=False) from error
         for zone, responses in loaded.items():
             days_with_data: set[date] = set()
