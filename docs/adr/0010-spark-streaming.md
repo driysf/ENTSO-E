@@ -157,6 +157,23 @@ disk. A run longer than 4.5 hours has not been measured yet.
 quarantine, rejected, or dropped as a copy), with no event_id twice in the readings. One event_id was in both readings
 and quarantine: an on-time original and its copy that came too late, which silver removes (see above).
 
+**Soak test** (`make soak`), on 2026-12-19, live data, stopped after 1 hour 30 minutes instead of the planned 10:
+
+| Criterion | Result | |
+|---|---|---|
+| Batches finish within the 60 s trigger | p95 3.3 s at most (readings 3.2, quarantine 3.3, rejected 3.1, DLQ 0.9) | pass |
+| Lag stays bounded | 0 offsets behind Kafka after every batch | pass |
+| No restarts or OOM kills | none | pass |
+| Batch runs succeed | the 60-day ENTSO-E re-fetch was due after 3 hours, so it did not run | not tested |
+| The state levels off | 541,327 IDs at the end, still growing by about 355,000 an hour | not judged |
+| Memory stays below 2.7 GiB and flat | 1.50 GiB at the start, 2.27 GiB at the end, still growing | not judged |
+
+The two not judged need more than the 4.5 hours of IDs the state keeps, so `make soak` reports them as failed.
+The stream read 540,178 events, a steady 100 a second: 1,000 devices, one reading every 10 seconds. Of them,
+98.70% went to the readings, 0.70% to quarantine and 0.50% to rejected and the dead-letter topic; the 0.10% left
+are copies the dedup dropped. No event was dropped as late. At this rate the state should level off at about 1.6
+million IDs. The checkpoints stayed between 183 and 313 MiB.
+
 **Credentials:** the catalog's storage credentials last one hour. Each table's S3 client asked for new ones about every
 30 minutes, and writes continued past two expiries without a gap or a restart. At the first renewal Iceberg also logged
 `Failed to refresh storage credentials`, from a second, general renewal that finds no address. It changes nothing,
