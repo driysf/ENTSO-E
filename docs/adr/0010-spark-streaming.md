@@ -149,7 +149,7 @@ earlier version of this ADR said 137. It divided the messages of the first live 
 began with 214,049 messages that had waited 74 minutes in Kafka; minute by minute it also read 100 a second. A batch
 is at most 500,000 events, so catching up after a long stop takes little memory.
 
-**Memory:** the container is limited to 3 GB. Spark keeps an ID until the watermark, itself 2 h 15 min behind, passes the
+**Memory:** the container is limited to 3.5 GiB. Spark keeps an ID until the watermark, itself 2 h 15 min behind, passes the
 event time plus 2 h 15 min: about 4.5 hours of IDs, so the state grows to about 1.6 million at the live rate before it
 levels off. The budget, with what the replay soak below measured once the state had levelled off:
 
@@ -161,10 +161,15 @@ levels off. The budget, with what the replay soak below measured once the state 
 | Direct buffers | 256 MiB | 3 MiB |
 | Thread stacks and the C allocator | 2 malloc pools (`MALLOC_ARENA_MAX`) | the rest of what the JVM holds outside its heap: 1,135 MiB in all |
 | Python driver and workers | none | 690 MiB, flat |
-| Container | 3 GiB | peak 2.49 GiB |
+| Container | 3.5 GiB | peak 2.49 GiB |
 
-The heap is what can still grow: if it committed its whole 1 GiB, the container would reach about 2.8 GiB, still
-under its limit. The rest levelled off with the state. Each minute the job logs these numbers (`memory` lines),
+The heap is what can still grow: if it committed its whole 1 GiB, the container would reach about 2.8 GiB. The limit
+was 3 GiB until 2026-12-19; it is now 3.5, so that this worst case keeps 0.7 GiB to spare. The soak still requires the
+job to stay below 2.7 GiB: the limit is a margin, not more room for the job. The rest levelled off with the state.
+
+The whole stack fits in 8 GB with streaming. During an hourly compaction, which runs Spark inside Dagster, the other
+containers peaked at 4.75 GiB together (2026-12-19); with the job's 2.8 GiB that is about 7.6 GiB. A replay while
+streaming adds up to another 2.8 GiB, so 11 GB for that. Each minute the job logs these numbers (`memory` lines),
 because the container's total alone hides whether the heap or the memory beside it grows. A live run of 2 hours 17
 minutes, with 1.1 million IDs, ended at 2.3 GB.
 

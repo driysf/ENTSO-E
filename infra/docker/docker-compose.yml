@@ -262,7 +262,7 @@ services:
     restart: unless-stopped
     init: true # passes the stop signal on, and cleans up Spark's Python workers
     stop_grace_period: 30s
-    mem_limit: 3g
+    mem_limit: 3584m # 3.5 GiB: the budget in ADR 0010 peaks at about 2.8
     environment:
       <<: *spark-settings
     volumes:
@@ -277,7 +277,7 @@ services:
     image: eurogrid/spark:local
     profiles: ["replay"]
     command: ["python", "-m", "eurogrid_streaming.bronze.replay"]
-    mem_limit: 3g
+    mem_limit: 3584m # 3.5 GiB: the budget in ADR 0010 peaks at about 2.8
     environment:
       <<: [*spark-settings, *simulator-settings]
       SOURCE_TOPIC: meter-readings-replay
