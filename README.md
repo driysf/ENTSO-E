@@ -103,6 +103,11 @@ Wind and geothermal match Terna within 1%; solar and hydro reach about three qua
 than half, which lowers the shares.
 Two more schedules compact the Iceberg tables and remove old snapshots and orphan files.
 
+Every hour, checks look for missing days in the bronze and gold tables. To get alerts by email, set
+`ALERT_SMTP_USER`, `ALERT_SMTP_PASSWORD` (a Gmail App Password) and `ALERT_EMAIL_TO` in `.env`, then `make up`. You
+get one email when a check starts failing, one when it recovers, and a summary every day at 08:30 UTC
+([ADR 0012](docs/adr/0012-quality-and-alerting.md)). Without them, alerts only go to the Dagster log.
+
 To run dbt by hand, for example after changing a model:
 
 ```bash
@@ -157,7 +162,8 @@ Settings are in `.env`.
   [bronze writes](docs/adr/0006-bronze-writes.md), [silver weather](docs/adr/0007-silver-weather.md),
   [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md),
   [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md),
-  [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md)
+  [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md),
+  [quality checks and alerting](docs/adr/0012-quality-and-alerting.md)
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,

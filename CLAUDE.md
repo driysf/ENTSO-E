@@ -36,7 +36,8 @@ Meter sim ───┴─> Apache Kafka ──> Spark Structured Streaming ─�
 - Table format: **Apache Iceberg** on **SeaweedFS** locally (ADR 0002), **S3** in the cloud, with **Lakekeeper**
   as the REST catalog (ADR 0003)
 - Transformations: **dbt** (dbt-duckdb first; ClickHouse later if useful)
-- Data quality: dbt tests + data contracts on bronze schemas (Soda or Great Expectations, pick one in an ADR)
+- Data quality: dbt tests, JSON Schema contracts, bronze schemas in code, and Dagster asset checks with email
+  alerts; no Soda or Great Expectations (ADR 0012)
 - ML: scikit-learn/LightGBM + **MLflow**
 - Dev environment: Linux tooling (WSL2 Ubuntu on Windows)
 - Infra: **Docker Compose** for local, **Terraform** for AWS
