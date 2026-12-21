@@ -33,6 +33,8 @@ sources:
         description: >
           Events that passed the contract but whose time was too far ahead of or behind their arrival
           (`reason`: future_time or too_late). Often good data from a wrong clock or a late device.
+      - name: meter_readings_rejected
+        description: Events that broke the contract, with the rule (`reason`) and the raw bytes.
 
   - name: reference
     description: Reference tables that Python code writes.

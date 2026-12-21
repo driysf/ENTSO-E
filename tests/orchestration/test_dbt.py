@@ -76,7 +76,12 @@ def test_meter_models_read_the_stream_tables_and_the_devices() -> None:
 def test_meter_models_are_built_every_6_hours_a_day_at_a_time_while_the_stream_runs() -> None:
     meter = {
         AssetKey(["silver", name])
-        for name in ("meter_readings", "meter_clock_daily", "meter_energy_15min")
+        for name in (
+            "meter_readings",
+            "meter_clock_daily",
+            "meter_energy_15min",
+            "meter_rejected_daily",
+        )
     }
     assert METER_MODELS.resolve(defs.resolve_asset_graph()) == meter
     assert build_meter_models.default_status == DefaultScheduleStatus.STOPPED

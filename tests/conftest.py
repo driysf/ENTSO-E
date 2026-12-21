@@ -18,7 +18,7 @@ from eurogrid_ingestion.bronze import (
 from eurogrid_ingestion.landing import LandingArea
 from eurogrid_ingestion.open_meteo.locations import POINTS
 from eurogrid_ingestion.zones import Zone
-from eurogrid_streaming.bronze.tables import QUARANTINE, READINGS
+from eurogrid_streaming.bronze.tables import QUARANTINE, READINGS, REJECTED
 from eurogrid_streaming.lakehouse import DEVICES_SCHEMA
 from pyarrow import fs
 from pyiceberg.catalog import Catalog
@@ -184,9 +184,24 @@ def create_meters(db: duckdb.DuckDBPyConnection) -> None:
             if device == "m1" and step == 100:  # a copy, three hours late
                 late = {"arrived_at": true_time + timedelta(hours=3), "kafka_offset": 10_000}
                 quarantine.append({**row, **late, "reason": "too_late"})
+    yesterday = start + timedelta(days=1, hours=12)
+    rejected: list[dict[str, object]] = [
+        {
+            "reason": reason,
+            "detail": "",
+            "kafka_key": None,
+            "value": b"{",
+            "arrived_at": yesterday,
+            "kafka_partition": 0,
+            "kafka_offset": offset,
+            "ingested_at": yesterday,
+        }
+        for offset, reason in enumerate(["bad_json", "bad_json", "schema"])
+    ]
     for name, schema, rows in (
         ("meter_readings", READINGS, readings),
         ("meter_readings_quarantine", QUARANTINE, quarantine),
+        ("meter_readings_rejected", REJECTED, rejected),
     ):
         db.register("arrow_table", pa.Table.from_pylist(rows, schema=schema.as_arrow()))
         db.execute(f"create table bronze.{name} as from arrow_table")

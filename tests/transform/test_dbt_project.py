@@ -219,6 +219,9 @@ def test_meter_models_correct_clocks_count_energy_and_pass_their_tests(
     [(_, inverter_import, generated, _), (_, meter_import, _, resets)] = query(lakehouse, energy)
     assert (inverter_import, resets) == (None, 1)
     assert float(str(generated)) > 0 and float(str(meter_import)) > 0
+    rejected = "select day, reason, events from silver.meter_rejected_daily order by reason"
+    yesterday = TODAY - timedelta(days=1)
+    assert query(lakehouse, rejected) == [(yesterday, "bad_json", 2), (yesterday, "schema", 1)]
 
 
 def test_meter_backfill_leaves_days_whose_events_are_gone(dbt: Dbt, lakehouse: Path) -> None:

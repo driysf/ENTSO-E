@@ -66,6 +66,16 @@ models:
       minus export) for meters, generation for inverters, with counts of resets, corrections and quarantined
       readings.
 
+  - name: meter_rejected_daily
+    description: Meter events rejected by the contract per UTC day of arrival and rule (`reason`).
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [day, reason] }
+    columns:
+      - name: events
+        description: Rejected events that arrived that day.
+        data_tests: [not_null]
+
 unit_tests:
   - name: meter_copies_are_kept_once_and_a_reset_counts_from_zero
     description: >
