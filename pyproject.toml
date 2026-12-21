@@ -19,7 +19,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["ingestion", "orchestration", "streaming", "transform"]
+members = ["dashboard", "ingestion", "orchestration", "streaming", "transform"]
 
 [tool.uv.sources]
 eurogrid-ingestion = { workspace = true }
@@ -34,15 +34,17 @@ select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "DTZ", "S", "RUF"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S608"] # pytest relies on bare asserts; tests build SQL from constants
+# Table names are constants; values are parameters.
+"dashboard/src/eurogrid_dashboard/queries.py" = ["S608"]
 
 [tool.mypy]
 strict = true
-files = ["ingestion/src", "orchestration/src", "streaming/src", "tests"]
+files = ["dashboard/src", "ingestion/src", "orchestration/src", "streaming/src", "tests"]
 explicit_package_bases = true
-mypy_path = ["ingestion/src", "orchestration/src", "streaming/src"]
+mypy_path = ["dashboard/src", "ingestion/src", "orchestration/src", "streaming/src"]
 
 [[tool.mypy.overrides]]
-module = ["pyarrow.*", "defusedxml.*", "jsonschema.*", "py4j.*"] # ship no type information
+module = ["pyarrow.*", "defusedxml.*", "jsonschema.*", "py4j.*", "pandas.*", "plotly.*"] # ship no type information
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

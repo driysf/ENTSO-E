@@ -7,12 +7,14 @@ WORKDIR /app
 
 # Dependencies first, so that code changes do not reinstall them.
 COPY pyproject.toml uv.lock ./
+COPY dashboard/pyproject.toml dashboard/
 COPY ingestion/pyproject.toml ingestion/
 COPY orchestration/pyproject.toml orchestration/
 COPY streaming/pyproject.toml streaming/
 COPY transform/pyproject.toml transform/
 RUN uv sync --frozen --all-packages --no-dev --no-install-workspace
 
+COPY dashboard dashboard
 COPY ingestion ingestion
 COPY orchestration orchestration
 COPY streaming streaming
@@ -54,6 +56,15 @@ RUN useradd --create-home simulator && install -d -o simulator /app/state
 USER simulator
 EXPOSE 8090
 CMD ["python", "-m", "eurogrid_streaming.control"]
+
+FROM base AS dashboard
+RUN useradd --create-home dashboard
+USER dashboard
+RUN python -c "$INSTALL_DUCKDB_EXTENSIONS"
+# Streamlit reads its settings from .streamlit in the working directory.
+WORKDIR /app/dashboard
+EXPOSE 8501
+CMD ["streamlit", "run", "src/eurogrid_dashboard/app.py"]
 
 FROM spark-base AS dagster
 ENV DAGSTER_HOME=/opt/dagster

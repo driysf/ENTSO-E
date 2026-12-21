@@ -109,5 +109,6 @@ Details: [Spark streaming](adr/0010-spark-streaming.md#maintenance).
 | `kafka` | Event broker, one node in KRaft mode. Started by `make stream` |
 | `kafka-topics` | One-shot: creates the topics |
 | `simulator` | Smart meters and PV inverters, with a control API on 127.0.0.1:8090. Started by `make stream` |
+| `dashboard` | Streamlit on 127.0.0.1:8501, reading gold and the meter aggregates. Started by `make dashboard` |
 | `bronze-stream` | Spark job from Kafka to Iceberg bronze. Started by `make stream` |
 | `replay` | Simulates a past period and stores it with Spark, then stops. Started by `make replay` |

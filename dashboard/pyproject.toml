@@ -1,0 +1,14 @@
+[project]
+name = "eurogrid-dashboard"
+version = "0.1.0"
+description = "Local Streamlit dashboard on the gold and aggregated silver tables"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "duckdb==2.0.1", # the same as dbt's, so the Iceberg extension behaves the same
+    "plotly>=6.0", # charts with hover and zoom
+    "streamlit>=1.50",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

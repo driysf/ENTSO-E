@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -76,6 +76,12 @@ stream: up ## Start the local stack, Kafka and the meter simulator, its checks a
 stream-down: ## Stop Kafka, the simulator, their checks and the meter models; leave the rest running
 	-$(call STREAM_SCHEDULES,stop)
 	$(COMPOSE) rm --stop --force $(STREAMING)
+
+dashboard: up ## Start the local stack and the dashboard on http://127.0.0.1:8501
+	$(COMPOSE) --profile dashboard up --detach --build --wait dashboard
+
+dashboard-down: ## Stop the dashboard; leave the rest running
+	$(COMPOSE) --profile dashboard rm --stop --force dashboard
 
 HOURS ?= 10
 REFETCH_AFTER ?= 3

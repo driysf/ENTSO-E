@@ -175,6 +175,23 @@ to watch them arrive in the topic `meter-readings-replay`.
 
 Settings are in `.env`.
 
+## Dashboard
+A local Streamlit dashboard on the gold tables and the aggregated meter tables, on http://127.0.0.1:8501:
+
+```bash
+make dashboard        # start the stack and the dashboard
+make dashboard-down   # stop the dashboard, the rest keeps running
+```
+
+- **Market:** hourly day-ahead price, renewable share and residual load per zone, for a range of days.
+- **Renewables vs weather:** wind and solar generation against wind speed and radiation, one dot per hour, for a zone.
+- **Meter fleet:** import, export, net and generation of the simulated devices per quarter-hour and zone, and how
+  many clocks were ok, off, drifting or on local time each day.
+
+Times are Rome time, with UTC in the tooltips. Each page says how far its data goes, so a source that stopped is
+obvious. Results are cached for five minutes. It is local only: it has no authentication, and ENTSO-E data must not be
+republished ([ADR 0014](docs/adr/0014-local-dashboard.md)).
+
 ## Documentation
 - [Architecture](docs/architecture.md)
 - Decisions: [uv workspace](docs/adr/0001-uv-workspace.md), [SeaweedFS](docs/adr/0002-local-object-store.md),
@@ -185,7 +202,8 @@ Settings are in `.env`.
   [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md),
   [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md),
   [quality checks and alerting](docs/adr/0012-quality-and-alerting.md),
-  [silver meter readings](docs/adr/0013-silver-meter-readings.md)
+  [silver meter readings](docs/adr/0013-silver-meter-readings.md),
+  [local dashboard](docs/adr/0014-local-dashboard.md)
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,

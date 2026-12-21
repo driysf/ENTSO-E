@@ -50,6 +50,7 @@ streaming/        # meter simulator (producer) + Spark streaming jobs
 transform/        # dbt project
 quality/          # data contracts / checks
 ml/               # forecast training + inference
+dashboard/        # local Streamlit dashboard (ADR 0014)
 orchestration/    # Dagster definitions, schedules, sensors
 infra/
   docker/         # docker-compose + service configs
@@ -76,6 +77,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make lint`: ruff + mypy
 - `make dbt-parse`: check the dbt project without running it (no stack needed)
 - `make dbt-build`: dbt build (models + tests) on the running stack
+- `make dashboard` / `make dashboard-down`: start/stop the local Streamlit dashboard on 127.0.0.1:8501
 Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Rules for working in this repo

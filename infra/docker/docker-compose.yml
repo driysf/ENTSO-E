@@ -254,6 +254,29 @@ services:
       lakekeeper-init:
         condition: service_completed_successfully
 
+  dashboard:
+    image: eurogrid/dashboard:local
+    build:
+      context: ../..
+      dockerfile: infra/docker/dagster/Dockerfile
+      target: dashboard
+    profiles: ["dashboard"]
+    restart: unless-stopped
+    mem_limit: 768m # DuckDB gets 512 MB; measured peak 217 MiB (ADR 0014)
+    ports:
+      - "127.0.0.1:8501:8501" # no authentication, and ENTSO-E data must not be republished (ADR 0004)
+    environment:
+      ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
+      ICEBERG_WAREHOUSE: lakehouse
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    depends_on:
+      lakekeeper-init:
+        condition: service_completed_successfully
+
   bronze-stream:
     image: eurogrid/spark:local
     build:
