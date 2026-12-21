@@ -1,105 +1,478 @@
-"""Plotly charts. Times are shown in Rome time, with UTC in the tooltip.
+"""Plotly figures in the dashboard's design system (theme.py).
 
-Colors are the validated reference palette of the dataviz method, on a white surface (ADR 0014).
+Time runs in Rome time on the axis, and each tooltip also gives UTC. Colors, line widths and the
+grid come from the theme; no figure sets its own.
 """
 
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 
+import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 
-# Categorical slots, in their validated order. A zone keeps its slot whatever is selected.
-SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
-# Status colors, never used for series. The legend names them, so color is not alone.
-STATUS = {"ok": "#0aac23", "offset": "#fbb315", "drifting": "#f18a59", "local_time": "#dc3c3d"}
-TEXT, GRID = "#666666", "#e5e5e5"
-TIME = "%d %b %Y %H:%M"
+from eurogrid_dashboard import theme
 
-
-def colors(names: Sequence[str]) -> dict[str, str]:
-    """A slot per name, in order. More names than slots must be folded or split first."""
-    if len(names) > len(SERIES):
-        raise ValueError(f"At most {len(SERIES)} series can have their own color")
-    return dict(zip(names, SERIES, strict=False))
+WHEN = "%{x|%a %d %b %Y, %H:%M} Rome · %{customdata[0]} UTC"
+DAY = "%{x|%a %d %b %Y}"
 
 
-def utc_text(frame: pd.DataFrame) -> pd.Series:
-    """The UTC time of each row, for the tooltip."""
-    return pd.to_datetime(frame["ts_utc"], utc=True).dt.strftime("%H:%M UTC")
+def utc(frame: pd.DataFrame, column: str = "ts_utc") -> np.ndarray:
+    """The UTC time of each row as text, as customdata[0]."""
+    times = pd.to_datetime(frame[column], utc=True).dt.strftime("%H:%M")
+    return np.array(times).reshape(-1, 1)
+
+
+def _with(frame: pd.DataFrame, *columns: str) -> np.ndarray:
+    """customdata: the UTC time, then these columns."""
+    parts = [utc(frame)] + [
+        np.array(frame[column], dtype=object).reshape(-1, 1) for column in columns
+    ]
+    return np.hstack(parts)
+
+
+@dataclass(frozen=True)
+class Line:
+    """One line of a time chart."""
+
+    column: str
+    name: str
+    color: str
+    unit: str
+    digits: int = 1
+    dash: str = "solid"
+    opacity: float = 1.0
+    legend: bool = True
+
+
+def _line(frame: pd.DataFrame, line: Line, x: str = "ts_local", daily: bool = False) -> go.Scatter:
+    when = DAY if daily else WHEN
+    return go.Scatter(
+        x=frame[x],
+        y=frame[line.column],
+        name=line.name,
+        mode="lines",
+        line={"color": line.color, "width": theme.LINE_WIDTH, "dash": line.dash},
+        opacity=line.opacity,
+        customdata=None if daily else utc(frame),
+        hovertemplate=f"<b>{line.name}</b><br>{when}<br>%{{y:,.{line.digits}f}} {line.unit}"
+        "<extra></extra>",
+        showlegend=line.legend,
+        connectgaps=False,
+    )
 
 
 def lines(
-    frame: pd.DataFrame, value: str, unit: str, palette: dict[str, str], digits: int = 1
+    frame: pd.DataFrame,
+    items: Sequence[Line],
+    y_title: str,
+    daily: bool = False,
+    x: str = "ts_local",
 ) -> go.Figure:
-    """One line per zone over Rome time."""
+    """Lines over time, one per item, all in one unit."""
+    figure = go.Figure([_line(frame, item, x=x, daily=daily) for item in items])
+    return theme.time_axis(theme.layout(figure, y_title))
+
+
+def zone_lines(
+    frame: pd.DataFrame, value: str, unit: str, zones: Sequence[str], digits: int = 1
+) -> go.Figure:
+    """A line per zone, each in its zone's color."""
     figure = go.Figure()
-    for zone, color in palette.items():
+    for zone in zones:
         rows = frame[frame["zone"] == zone]
-        if rows.empty:
-            continue
-        figure.add_scatter(
-            x=rows["ts_local"],
-            y=rows[value],
-            name=zone,
-            mode="lines",
-            line={"color": color, "width": 2},
-            customdata=utc_text(rows),
-            hovertemplate=(
-                f"<b>{zone}</b><br>%{{x|{TIME}}} Rome (%{{customdata}})"
-                f"<br>%{{y:,.{digits}f}} {unit}<extra></extra>"
-            ),
-        )
-    return _layout(figure, unit)
+        if not rows.empty:
+            figure.add_trace(_line(rows, Line(value, zone, theme.ZONE_COLORS[zone], unit, digits)))
+    return theme.time_axis(theme.layout(figure, unit))
 
 
-def scatter(frame: pd.DataFrame, x: str, y: str, x_unit: str, y_unit: str) -> go.Figure:
-    """Generation against the weather, one dot per hour."""
-    rows = frame.dropna(subset=[x, y])
+def band_line(
+    frame: pd.DataFrame,
+    value: Line,
+    low: str,
+    high: str,
+    band_name: str,
+    hover_columns: Sequence[str] = (),
+    hover_text: str = "",
+) -> go.Figure:
+    """A line with a shaded band from `low` to `high`, for example the cheapest to dearest zone."""
+    customdata = _with(frame, *hover_columns)
     figure = go.Figure(
-        go.Scatter(
-            x=rows[x],
-            y=rows[y],
-            mode="markers",
-            marker={"color": SERIES[0], "size": 8, "opacity": 0.6, "line": {"width": 0}},
-            customdata=list(zip(rows["ts_local"].dt.strftime(TIME), utc_text(rows), strict=True)),
-            hovertemplate=(
-                "%{customdata[0]} Rome (%{customdata[1]})"
-                f"<br>%{{x:,.1f}} {x_unit}<br>%{{y:,.0f}} {y_unit}<extra></extra>"
+        [
+            go.Scatter(
+                x=frame["ts_local"],
+                y=frame[high],
+                mode="lines",
+                line={"width": 0},
+                hoverinfo="skip",
+                showlegend=False,
             ),
+            go.Scatter(
+                x=frame["ts_local"],
+                y=frame[low],
+                mode="lines",
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor="rgba(64,64,64,0.18)",
+                name=band_name,
+                hoverinfo="skip",
+            ),
+            go.Scatter(
+                x=frame["ts_local"],
+                y=frame[value.column],
+                name=value.name,
+                mode="lines",
+                line={"color": value.color, "width": theme.LINE_WIDTH, "dash": value.dash},
+                customdata=customdata,
+                hovertemplate=f"<b>{value.name}</b><br>{WHEN}<br>%{{y:,.{value.digits}f}} "
+                f"{value.unit}{hover_text}<extra></extra>",
+            ),
+        ]
+    )
+    return theme.time_axis(theme.layout(figure, value.unit))
+
+
+@dataclass(frozen=True)
+class Panel:
+    """One panel of a figure whose panels share the time axis."""
+
+    title: str  # the y-axis title, with its unit
+    lines: Sequence[Line]
+    height: float = 1.0
+
+
+@dataclass(frozen=True)
+class Span:
+    """A shaded stretch of time with a label, for example the hours after ERA5 ends."""
+
+    start: object
+    end: object
+    label: str
+
+
+@dataclass(frozen=True)
+class Aligned:
+    """Panels that share one time axis, instead of two y-axes on one chart."""
+
+    panels: Sequence[Panel]
+    spans: Sequence[Span] = field(default_factory=list)
+    height: int = 460
+
+
+def aligned(frame: pd.DataFrame, spec: Aligned) -> go.Figure:
+    """Stacked panels with a shared, zoomable time axis."""
+    total = sum(panel.height for panel in spec.panels)
+    figure = make_subplots(
+        rows=len(spec.panels),
+        cols=1,
+        shared_xaxes=True,
+        vertical_spacing=0.06,
+        row_heights=[panel.height / total for panel in spec.panels],
+    )
+    seen: set[str] = set()
+    for row, panel in enumerate(spec.panels, start=1):
+        for item in panel.lines:
+            trace = _line(frame, item)
+            trace.showlegend = item.legend and item.name not in seen
+            seen.add(item.name)
+            figure.add_trace(trace, row=row, col=1)
+        figure.update_yaxes(title_text=panel.title, row=row, col=1)
+    for span in spec.spans:
+        figure.add_vrect(
+            x0=span.start,
+            x1=span.end,
+            fillcolor="rgba(102,102,102,0.08)",
+            line_width=0,
+            annotation_text=span.label,
+            annotation_position="top left",
+            annotation_font={"color": theme.MUTED, "size": 12},
+        )
+    theme.layout(figure, None, height=spec.height)
+    figure.update_layout(hovermode="x unified", showlegend=True)
+    figure.update_yaxes(gridcolor=theme.GRID, zeroline=False, tickformat=",")
+    figure.update_xaxes(
+        showspikes=True, spikemode="across", spikethickness=1, spikecolor=theme.MUTED
+    )
+    return theme.time_axis(figure)
+
+
+def heatmap(frame: pd.DataFrame, unit: str, weekly: bool) -> go.Figure:
+    """Hours of the day down, days (or weeks) across, one blue ramp for the price."""
+    grid = frame.pivot_table(index="hour", columns="day", values="price", aggfunc="mean")
+    grid = grid.reindex(range(24))
+    columns = pd.to_datetime(grid.columns)
+    figure = go.Figure(
+        go.Heatmap(
+            z=grid.to_numpy(),
+            x=columns,
+            y=[f"{hour:02d}:00" for hour in grid.index],
+            colorscale=[
+                [index / (len(theme.SEQUENTIAL) - 1), color]
+                for index, color in enumerate(theme.SEQUENTIAL)
+            ],
+            colorbar={"title": {"text": unit, "side": "right"}, "thickness": 12, "tickformat": ","},
+            xgap=1,
+            ygap=1,
+            hovertemplate=("Week of " if weekly else "")
+            + "%{x|%a %d %b %Y}, %{y} Rome<br>%{z:,.1f} "
+            + unit
+            + "<extra></extra>",
         )
     )
-    figure.update_xaxes(title_text=x_unit)
-    return _layout(figure, y_unit, crosshair=False)
+    theme.layout(figure, "Hour of the day (Rome)", height=420)
+    figure.update_yaxes(autorange="reversed", showgrid=False, tickformat=None, dtick=3)
+    return figure
+
+
+def stacked_area(frame: pd.DataFrame, value: str, unit: str) -> go.Figure:
+    """The fuels stacked bottom to top in the theme's order; the top edge is the total."""
+    figure = go.Figure()
+    wide = frame.pivot_table(
+        index=["ts_local", "ts_utc"], columns="fuel", values=value, aggfunc="sum"
+    )
+    wide = wide.reset_index().sort_values("ts_local")
+    for fuel in theme.FUELS:
+        if fuel.label not in wide:
+            continue
+        figure.add_trace(
+            go.Scatter(
+                x=wide["ts_local"],
+                y=wide[fuel.label].fillna(0),
+                name=fuel.label,
+                mode="lines",
+                stackgroup="fuels",
+                line={"width": 0.5, "color": theme.SURFACE},
+                fillcolor=fuel.color,
+                customdata=utc(wide),
+                hovertemplate=f"<b>{fuel.label}</b><br>{WHEN}<br>%{{y:,.0f}} {unit}<extra></extra>",
+            )
+        )
+    theme.layout(figure, unit)
+    # The legend below, so the stack keeps the width; it reads from the top of the stack down.
+    figure.update_layout(
+        height=420,
+        legend={"traceorder": "reversed", "y": -0.18, "yanchor": "top", "x": 0, "xanchor": "left"},
+    )
+    figure.update_xaxes(tickangle=0, nticks=6)
+    return theme.time_axis(figure)
+
+
+def scatter_with_median(
+    points: pd.DataFrame,
+    bins: pd.DataFrame,
+    x: str,
+    y: str,
+    x_title: str,
+    y_title: str,
+    color: str,
+    x_format: str = ",.1f",
+    y_digits: int = 0,
+) -> go.Figure:
+    """Dots per hour, the median per bin as a line, and the bin's middle half as a band."""
+    x_unit, y_unit = x_title.split(", ")[-1], y_title.split(", ")[-1]
+    figure = go.Figure(
+        [
+            go.Scattergl(
+                x=points[x],
+                y=points[y],
+                mode="markers",
+                name="An hour",
+                marker={"color": color, "size": 5, "opacity": 0.28, "line": {"width": 0}},
+                customdata=np.hstack(
+                    [
+                        utc(points),
+                        np.array(
+                            pd.to_datetime(points["ts_local"]).dt.strftime("%a %d %b %Y, %H:%M")
+                        ).reshape(-1, 1),
+                    ]
+                ),
+                hovertemplate="%{customdata[1]} Rome · %{customdata[0]} UTC"
+                f"<br>%{{x:{x_format}}} "
+                f"{x_unit}<br>%{{y:,.{y_digits}f}} {y_unit}<extra></extra>",
+            ),
+            go.Scatter(
+                x=bins[x],
+                y=bins["q3"],
+                mode="lines",
+                line={"width": 0},
+                hoverinfo="skip",
+                showlegend=False,
+            ),
+            go.Scatter(
+                x=bins[x],
+                y=bins["q1"],
+                mode="lines",
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor="rgba(25,25,25,0.12)",
+                name="Middle half",
+                hoverinfo="skip",
+            ),
+            go.Scatter(
+                x=bins[x],
+                y=bins["median"],
+                mode="lines+markers",
+                name="Median",
+                line={"color": theme.TEXT, "width": theme.LINE_WIDTH},
+                marker={
+                    "size": 8,
+                    "color": theme.TEXT,
+                    "line": {"color": theme.SURFACE, "width": 2},
+                },
+                customdata=np.array(bins[["hours", "q1", "q3"]]),
+                hovertemplate=f"Bin around %{{x:{x_format}}} {x_unit}"
+                f"<br>median %{{y:,.{y_digits}f}} "
+                f"{y_unit}<br>middle half %{{customdata[1]:,.{y_digits}f}} to "
+                f"%{{customdata[2]:,.{y_digits}f}}<br>%{{customdata[0]:,}} hours<extra></extra>",
+            ),
+        ]
+    )
+    theme.layout(figure, y_title, height=380)
+    figure.update_xaxes(title_text=x_title, tickformat=x_format.lstrip(","))
+    return figure
+
+
+def dumbbell(
+    frame: pd.DataFrame, first: str, second: str, names: tuple[str, str], unit: str
+) -> go.Figure:
+    """Two values per zone, joined: for example today's and tomorrow's price."""
+    zones = [zone for zone in theme.ZONES if zone in set(frame["zone"])][::-1]
+    rows = frame.set_index("zone").reindex(zones)
+    figure = go.Figure()
+    for zone in zones:
+        a, b = rows.loc[zone, first], rows.loc[zone, second]
+        figure.add_trace(
+            go.Scatter(
+                x=[a, b],
+                y=[zone, zone],
+                mode="lines",
+                line={"color": theme.BORDER, "width": 3},
+                hoverinfo="skip",
+                showlegend=False,
+            )
+        )
+    for column, name, color, symbol in (
+        (first, names[0], theme.MUTED, "circle-open"),
+        (second, names[1], theme.SERIES[0], "circle"),
+    ):
+        figure.add_trace(
+            go.Scatter(
+                x=rows[column],
+                y=zones,
+                mode="markers",
+                name=name,
+                marker={
+                    "color": color,
+                    "size": 11,
+                    "symbol": symbol,
+                    "line": {"width": 2, "color": color},
+                },
+                hovertemplate=f"<b>%{{y}}</b><br>{name}: %{{x:,.1f}} {unit}<extra></extra>",
+            )
+        )
+    theme.layout(figure, None, height=340)
+    figure.update_xaxes(title_text=unit, showgrid=True, gridcolor=theme.GRID, tickformat=",")
+    figure.update_yaxes(showgrid=False)
+    return figure
 
 
 def status_bars(frame: pd.DataFrame) -> go.Figure:
-    """Devices per clock status and UTC day, stacked."""
+    """Devices per clock status and UTC day, stacked, in status colors."""
     figure = go.Figure()
-    for status, color in STATUS.items():
+    for status, color in theme.CLOCK_STATUS.items():
         rows = frame[frame["clock_status"] == status]
         figure.add_bar(
             x=rows["day"],
             y=rows["devices"],
             name=status,
-            marker={"color": color, "line": {"color": "#ffffff", "width": 2}},
-            hovertemplate=f"<b>{status}</b><br>%{{x|%d %b %Y}} (UTC day)<br>%{{y:,}} devices"
-            "<extra></extra>",
+            marker={"color": color, "line": {"color": theme.SURFACE, "width": 1}},
+            hovertemplate=f"<b>{status}</b><br>{DAY} (UTC day)<br>%{{y:,}} devices<extra></extra>",
         )
-    figure.update_layout(barmode="stack")
-    figure.update_xaxes(dtick=86_400_000, tickformat="%d %b")
-    return _layout(figure, "devices", crosshair=False)
+    theme.layout(figure, "Devices")
+    figure.update_layout(barmode="stack", bargap=0.25)
+    figure.update_xaxes(tickformat="%d %b", dtick=86_400_000)
+    return figure
 
 
-def _layout(figure: go.Figure, unit: str, crosshair: bool = True) -> go.Figure:
-    figure.update_layout(
-        template="plotly_white",
-        height=340,
-        margin={"l": 10, "r": 10, "t": 10, "b": 10},
-        font={"color": TEXT},
-        hovermode="closest",
-        legend={"orientation": "h", "y": -0.15},
-        showlegend=len(figure.data) > 1,
+def mirrored(frame: pd.DataFrame, up: Line, down: Line, y_title: str) -> go.Figure:
+    """One flow above zero and the opposite flow below, in one unit."""
+    figure = go.Figure()
+    for item, sign in ((up, 1), (down, -1)):
+        figure.add_trace(
+            go.Scatter(
+                x=frame["ts_local"],
+                y=sign * frame[item.column],
+                name=item.name,
+                mode="lines",
+                line={"color": item.color, "width": 1},
+                fill="tozeroy",
+                fillcolor=item.color,
+                opacity=0.85,
+                customdata=_with(frame, item.column),
+                hovertemplate=f"<b>{item.name}</b><br>{WHEN}"
+                f"<br>%{{customdata[1]:,.{item.digits}f}} "
+                f"{item.unit}<extra></extra>",
+            )
+        )
+    theme.layout(figure, y_title)
+    figure.update_yaxes(zeroline=True, zerolinecolor=theme.MUTED, zerolinewidth=1)
+    return theme.time_axis(figure)
+
+
+def profile(frame: pd.DataFrame, unit: str) -> go.Figure:
+    """The mean per hour of the day, with the 10th to 90th percentile over the days."""
+    hours = frame["hour"]
+    figure = go.Figure(
+        [
+            go.Scatter(
+                x=hours,
+                y=frame["p90_kw"],
+                mode="lines",
+                line={"width": 0},
+                hoverinfo="skip",
+                showlegend=False,
+            ),
+            go.Scatter(
+                x=hours,
+                y=frame["p10_kw"],
+                mode="lines",
+                line={"width": 0},
+                fill="tonexty",
+                fillcolor="rgba(37,125,224,0.15)",
+                name="10th to 90th percentile of the days",
+                hoverinfo="skip",
+            ),
+            go.Scatter(
+                x=hours,
+                y=frame["mean_kw"],
+                mode="lines+markers",
+                name="Mean",
+                line={"color": theme.SERIES[0], "width": theme.LINE_WIDTH},
+                marker={"size": 6},
+                customdata=np.array(frame[["p10_kw", "p90_kw", "days"]]),
+                hovertemplate=f"%{{x:02d}}:00 to %{{x:02d}}:59 Rome<br>mean %{{y:,.1f}} {unit}<br>"
+                f"10th to 90th percentile %{{customdata[0]:,.1f}} to %{{customdata[1]:,.1f}}<br>"
+                "%{customdata[2]} days<extra></extra>",
+            ),
+        ]
     )
-    figure.update_yaxes(title_text=unit, gridcolor=GRID, zeroline=False)
-    figure.update_xaxes(gridcolor=GRID, showspikes=crosshair, spikemode="across", spikethickness=1)
+    theme.layout(figure, unit)
+    figure.update_xaxes(title_text="Hour of the day (Rome)", dtick=3, range=[-0.3, 23.3])
+    return figure
+
+
+def day_bars(frame: pd.DataFrame, x: str, y: str, name: str, unit: str, color: str) -> go.Figure:
+    """A bar per day."""
+    figure = go.Figure(
+        go.Bar(
+            x=frame[x],
+            y=frame[y],
+            name=name,
+            marker={"color": color},
+            hovertemplate=f"<b>{name}</b><br>{DAY}<br>%{{y:,}} {unit}<extra></extra>",
+        )
+    )
+    theme.layout(figure, unit)
+    figure.update_xaxes(tickformat="%d %b")
     return figure

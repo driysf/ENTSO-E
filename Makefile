@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -82,6 +82,14 @@ dashboard: up ## Start the local stack and the dashboard on http://127.0.0.1:850
 
 dashboard-down: ## Stop the dashboard; leave the rest running
 	$(COMPOSE) --profile dashboard rm --stop --force dashboard
+
+PLAYWRIGHT := mcr.microsoft.com/playwright/python:v1.58.0-noble
+
+dashboard-screenshots: ## Screenshot every dashboard page at 1440x900 and 1920x1080 into screenshots/
+	docker run --rm --network eurogrid_default -v "$(CURDIR)/screenshots:/out" \
+		-v "$(CURDIR)/dashboard/screenshots.py:/screenshots.py:ro" $(PLAYWRIGHT) \
+		sh -c "pip install --quiet --break-system-packages playwright==1.58.0 && \
+		python /screenshots.py http://dashboard:8501 /out $(PAGES)"
 
 HOURS ?= 10
 REFETCH_AFTER ?= 3

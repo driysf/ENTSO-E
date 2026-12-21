@@ -78,6 +78,7 @@ tests/            # unit + integration tests mirroring the package layout
 - `make dbt-parse`: check the dbt project without running it (no stack needed)
 - `make dbt-build`: dbt build (models + tests) on the running stack
 - `make dashboard` / `make dashboard-down`: start/stop the local Streamlit dashboard on 127.0.0.1:8501
+- `make dashboard-screenshots`: screenshot every dashboard page (git-ignored `screenshots/`) for visual QA
 Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Rules for working in this repo

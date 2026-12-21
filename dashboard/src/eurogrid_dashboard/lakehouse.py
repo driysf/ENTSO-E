@@ -2,16 +2,13 @@
 
 import os
 import tempfile
-from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 import duckdb
 import pandas as pd
 
-ROME = ZoneInfo("Europe/Rome")
-# DuckDB's share of the 8 GB budget; the queries read aggregates only, so this is plenty.
+# DuckDB's share of the memory budget; the queries read aggregates only, so this is plenty.
 SETTINGS = {"memory_limit": "512MB", "threads": "2", "TimeZone": "UTC"}
 
 
@@ -44,24 +41,3 @@ def query(connection: duckdb.DuckDBPyConnection, sql: str, *params: Any) -> pd.D
 
 def _quote(text: str) -> str:
     return "'" + text.replace("'", "''") + "'"
-
-
-def rome(moment: datetime) -> str:
-    """For example `22 Dec 2026 23:00 Rome time (22:00 UTC)`."""
-    return (
-        f"{moment.astimezone(ROME):%d %b %Y %H:%M} Rome time ({moment.astimezone(UTC):%H:%M} UTC)"
-    )
-
-
-def data_up_to(latest: dict[str, Any], period: timedelta) -> str:
-    """Until when each measure has data. `latest` is the start of its last period, or empty."""
-    parts = [
-        f"{name} up to {rome(moment + period)}" if not pd.isna(moment) else f"no {name} yet"
-        for name, moment in latest.items()
-    ]
-    return "Data: " + "; ".join(parts) + "."
-
-
-def default_range(first: date, last: date, days: int = 7) -> tuple[date, date]:
-    """The last `days` days of the data."""
-    return max(first, last - timedelta(days=days - 1)), last

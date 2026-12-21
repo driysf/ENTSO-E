@@ -8,3 +8,6 @@ gatherUsageStats = false
 [theme]
 # The chart colors are validated on a white surface (ADR 0014).
 base = "light"
+primaryColor = "#257de0"
+textColor = "#191919"
+font = "sans serif"

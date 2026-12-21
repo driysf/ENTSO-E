@@ -27,3 +27,4 @@ transform/dbt_packages/
 
 # Soak test output (make soak)
 .soak*/
+/screenshots/

@@ -1,16 +1,19 @@
-"""One DuckDB connection per process, and query results cached for five minutes."""
+"""One DuckDB connection per process, and results cached for five minutes."""
 
-from datetime import date
+from datetime import datetime
 from typing import Any
 
 import duckdb
 import pandas as pd
-import plotly.graph_objects as go
 import streamlit as st
 
-from eurogrid_dashboard.lakehouse import connect, default_range, query
+from eurogrid_dashboard import dagster, queries
+from eurogrid_dashboard.freshness import Source, sources
+from eurogrid_dashboard.lakehouse import connect, query
+from eurogrid_dashboard.transforms import as_time
 
 CACHE_S = 300
+HEALTH_CACHE_S = 60
 
 
 @st.cache_resource
@@ -24,17 +27,24 @@ def read(sql: str, params: tuple[Any, ...]) -> pd.DataFrame:
     return query(_connection(), sql, *params)
 
 
-def pick_days(bounds: pd.Series, label: str = "Days (Rome time)") -> tuple[date, date]:
-    """A date range within the data, the last week by default. Stops the page while incomplete."""
-    first, last = (pd.Timestamp(bounds[name]).date() for name in ("first_day", "last_day"))
-    chosen = st.date_input(label, value=default_range(first, last), min_value=first, max_value=last)
-    if not isinstance(chosen, tuple) or len(chosen) != 2:
-        st.stop()
-    return chosen[0], chosen[1]
+def read_or_none(built: queries.Query) -> pd.DataFrame | None:
+    """Like `read`, but None when a table does not exist yet (the meter tables before streaming)."""
+    try:
+        return read(*built)
+    except duckdb.CatalogException:
+        return None
 
 
-def chart(figure: go.Figure, table: pd.DataFrame) -> None:
-    """The chart, with its numbers in a table beneath it."""
-    st.plotly_chart(figure, width="stretch")
-    with st.expander("Table"):
-        st.dataframe(table, hide_index=True)
+def freshness(now: datetime) -> list[Source]:
+    """Every source with how far it reaches and how far it should."""
+    row = read(*queries.latest()).iloc[0]
+    latest = {name: as_time(row[name]) for name in row.index}
+    meters = read_or_none(queries.latest_meters())
+    latest["meters"] = None if meters is None else as_time(meters.iloc[0]["meters"])
+    return sources(latest, now)
+
+
+@st.cache_data(ttl=HEALTH_CACHE_S, show_spinner=False)
+def health(now_minute: datetime) -> dagster.Health:
+    """Dagster's failing checks and failed runs, cached for a minute."""
+    return dagster.health(now_minute)
