@@ -146,6 +146,22 @@ docker exec eurogrid-kafka-1 /opt/kafka/bin/kafka-console-consumer.sh \
   --bootstrap-server localhost:9092 --topic meter-readings
 ```
 
+The simulator has a small control API on `127.0.0.1:8090`, with no authentication, so it is only published on this
+machine. The simulator starts with the container. Its settings can change only while it is stopped; settings left out
+keep their value, and the rest come from `.env` again when the container restarts:
+
+```bash
+curl localhost:8090/status        # running or stopped, devices, interval, fault preset, events sent, events/s
+curl -X POST localhost:8090/stop
+curl -X PUT localhost:8090/config -H 'Content-Type: application/json' \
+  -d '{"devices": 200, "interval_s": 30, "fault_preset": "chaos", "seed": 2}'
+curl -X POST localhost:8090/start
+```
+
+`fault_preset` is `clean` (no faults), `default` (the rates in `.env`) or `chaos` (five times those rates). At most
+1,000 devices and an interval of at least 10 s: the memory budget is measured for that. The API refuses more, and says
+why. Its documentation is at `localhost:8090/docs`.
+
 To simulate a past period with the weather that was observed, and store it in `bronze.meter_readings_replay` and the
 quarantine and rejected tables next to it:
 

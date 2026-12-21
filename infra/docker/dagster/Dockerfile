@@ -52,7 +52,8 @@ COPY tests tests
 FROM base AS simulator
 RUN useradd --create-home simulator && install -d -o simulator /app/state
 USER simulator
-CMD ["python", "-m", "eurogrid_streaming"]
+EXPOSE 8090
+CMD ["python", "-m", "eurogrid_streaming.control"]
 
 FROM spark-base AS dagster
 ENV DAGSTER_HOME=/opt/dagster

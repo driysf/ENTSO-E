@@ -239,6 +239,8 @@ services:
     profiles: ["streaming"]
     restart: unless-stopped
     stop_grace_period: 30s # sends what is on the way and saves the registers
+    ports:
+      - "127.0.0.1:8090:8090" # the control API has no authentication
     environment:
       ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
       ICEBERG_WAREHOUSE: lakehouse

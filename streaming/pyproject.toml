@@ -6,6 +6,8 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "confluent-kafka>=2.16",
     "eurogrid-ingestion",
+    "fastapi>=0.120", # the control API of the simulator
+    "uvicorn>=0.30", # serves it; already locked through Dagster
     "jsonschema-rs>=0.66", # checks events 20 times faster than jsonschema
     "pyspark==4.1.4", # the newest that Iceberg supports; the jars in the Dockerfile must match
 ]

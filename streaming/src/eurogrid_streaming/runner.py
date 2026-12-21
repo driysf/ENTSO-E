@@ -24,6 +24,7 @@ TICK_S = 0.2
 REPLAY_STEP_S = 10  # simulated
 SAVE_EVERY_S = 60
 REPORT_EVERY_S = 60
+RATE_EVERY_S = 10
 
 
 class Every:
@@ -57,6 +58,12 @@ class Runner:
         self._now = now
         self._stop = threading.Event()
         self._sites = make_sites(settings.seed, settings.devices, settings.pv_share)
+        self.events_per_s = 0.0  # over the last RATE_EVERY_S, while running live
+
+    @property
+    def sent(self) -> int:
+        """Events the broker has stored so far."""
+        return self._publisher.sent
 
     def stop(self) -> None:
         """Ask the loop to end. It still sends what is on the way and saves the registers."""
@@ -81,12 +88,13 @@ class Runner:
         oldest = min([start, *(state.cell * CELL_S for state in saved.values())])
         weather = ZoneWeather(self._load_forecast(oldest, start))
         simulation = self._simulation(weather, start, saved)
-        refresh, save, report = (
+        refresh, save, report, measure = (
             Every(HOUR_S, start),
             Every(SAVE_EVERY_S, start),
             Every(REPORT_EVERY_S, start),
+            Every(RATE_EVERY_S, start),
         )
-        sent_before = 0
+        sent_before = measured_before = 0
         while not self._stop.is_set():
             now = self._now()
             for delivery in simulation.advance(now):
@@ -95,6 +103,9 @@ class Runner:
                 self._refresh(weather, now)
             if save.due(now):
                 save_states(self._settings.state_file, {**saved, **simulation.states()})
+            if measure.due(now):
+                self.events_per_s = (self._publisher.sent - measured_before) / RATE_EVERY_S
+                measured_before = self._publisher.sent
             if report.due(now):
                 rate = (self._publisher.sent - sent_before) / REPORT_EVERY_S
                 sent_before = self._publisher.sent
@@ -103,6 +114,7 @@ class Runner:
         now = self._now()
         for delivery in simulation.drain():
             self._publisher.send(delivery._replace(send_at=min(delivery.send_at, now)))
+        self.events_per_s = 0.0
         save_states(self._settings.state_file, {**saved, **simulation.states()})
 
     def _run_replay(self, replay: Replay) -> None:

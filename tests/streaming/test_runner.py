@@ -192,3 +192,24 @@ def test_stopping_sends_what_is_on_the_way(lakehouse: Catalog, tmp_path: Path) -
 
     assert len(publisher.deliveries) >= 20 * 10
     assert max(delivery.send_at for delivery in publisher.deliveries) <= START + 100
+
+
+def test_the_rate_is_measured_while_running(lakehouse: Catalog, tmp_path: Path) -> None:
+    settings = Settings(devices=20, rates=NO_FAULTS, state_file=tmp_path / "state.json")
+    publisher = ListPublisher()
+    now = clock(*(START + step for step in range(0, 21)))
+    rates: list[float] = []
+
+    def watch() -> float:
+        moment = now()
+        rates.append(runner.events_per_s)
+        if moment >= START + 20:
+            runner.stop()
+        return moment
+
+    runner = Runner(settings, lakehouse, publisher, watch)
+    runner.run()
+
+    assert max(rates) == pytest.approx(2, abs=0.5)  # 20 devices, every 10 s
+    assert runner.events_per_s == 0
+    assert runner.sent == publisher.sent
