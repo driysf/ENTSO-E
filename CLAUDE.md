@@ -101,7 +101,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Phases and definition of done
 
-### Phase 1: batch lakehouse (local)
+### Phase 1: batch lakehouse (local) (done)
 - [x] Repo scaffold, uv project, ruff/mypy/pytest, Makefile, pre-commit
 - [x] Docker Compose: SeaweedFS + Lakekeeper (Iceberg REST catalog) + Dagster
 - [x] ENTSO-E client (day-ahead prices, actual load, generation per type) for Italian bidding zones
