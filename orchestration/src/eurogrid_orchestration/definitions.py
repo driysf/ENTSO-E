@@ -5,9 +5,11 @@ from dagster_dbt import DbtCliResource
 
 from eurogrid_orchestration.assets import ASSETS
 from eurogrid_orchestration.checks import CHECK_SCHEDULE, CHECKS, check_tables
-from eurogrid_orchestration.dbt import AUTOMATION, DBT_PROJECT, dbt_models
+from eurogrid_orchestration.dbt import AUTOMATION, DBT_PROJECT, build_meter_models, dbt_models
 from eurogrid_orchestration.maintenance import (
+    COMPACT_METER_SCHEDULE,
     MAINTENANCE_SCHEDULES,
+    compact_meter_readings,
     compact_streaming,
     maintain_lakehouse,
 )
@@ -25,7 +27,20 @@ defs = Definitions(
     assets=[*ASSETS, dbt_models, READINGS],
     asset_checks=[*CHECKS, stream_checks],
     resources={**RESOURCES, "dbt": DbtCliResource(project_dir=DBT_PROJECT)},
-    jobs=[compact_streaming, maintain_lakehouse, check_tables, check_stream],
-    schedules=[*SCHEDULES, *MAINTENANCE_SCHEDULES, CHECK_SCHEDULE, STREAM_CHECK_SCHEDULE],
+    jobs=[
+        compact_streaming,
+        compact_meter_readings,
+        maintain_lakehouse,
+        check_tables,
+        check_stream,
+    ],
+    schedules=[
+        *SCHEDULES,
+        *MAINTENANCE_SCHEDULES,
+        CHECK_SCHEDULE,
+        STREAM_CHECK_SCHEDULE,
+        build_meter_models,
+        COMPACT_METER_SCHEDULE,
+    ],
     sensors=[AUTOMATION, alert_on_failed_runs, alert_on_checks],
 )

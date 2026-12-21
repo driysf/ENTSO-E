@@ -110,22 +110,23 @@ A commit every minute leaves many small files, manifests and snapshots. Two Dags
 | Job | When | What |
 |---|---|---|
 | `compact_streaming` | Hourly, at :20 | Compacts the three live streaming tables |
-| `maintain_lakehouse` | Daily, 03:00 UTC | Compacts every table, merges manifests, expires snapshots older than 3 days, removes orphan files older than 3 days |
+| `maintain_lakehouse` | Daily, 03:00 UTC | Deletes meter events older than 30 days (ADR 0013), compacts every table, merges manifests, expires snapshots older than 3 days (streaming tables) or 1 day (the others), removes orphan files older than 3 days |
 
 - **Spark runs inside the Dagster run.** PyIceberg cannot compact. Each run starts Spark in its own process and stops it
   at the end, so nothing uses memory between runs. Both jobs took under a minute on our data, with the Dagster
   container at most 1.8 GB. The price is Java and the jars in the Dagster image. A permanent Spark service would keep
   the image small, but use memory all the time.
-- **Snapshots are kept for 3 days.** After a crash, the streaming job finds its last stored batch in the snapshots, and
-  it can only repeat batches whose events are still in Kafka (2 days). With a shorter limit, a repeated batch could be
-  written twice.
+- **The streaming tables keep their snapshots for 3 days.** After a crash, the streaming job finds its last stored
+  batch in the snapshots, and it can only repeat batches whose events are still in Kafka (2 days). With a shorter
+  limit, a repeated batch could be written twice. Other tables keep theirs for a day: the meter models rewrite two days
+  of events on each run, and the files they replace are then freed the next night (ADR 0013).
 - **The daily job uses the `dbt` pool**, so it never commits to a silver table while dbt writes it. It runs before the
   weather loads (06:30). The hourly job only touches tables that no one else writes.
 - Compaction also applies the rows that silver rebuilds deleted. Before the first run, Iceberg counted 1.2 million
   records in `silver.weather_forecast_hourly`, which has 239,890 rows. Afterwards each silver table was one file.
 - **Orphan files older than 3 days are removed.** A write that fails after uploading its files, such as a streaming
   batch killed mid-commit, leaves files that no snapshot uses. A write in progress has uploaded files that it has not
-  committed yet either, so only files older than any write could take are deleted: the same 3 days as the snapshots.
+  committed yet either, so only files older than any write could take are deleted: 3 days.
   Iceberg itself refuses less than 24 hours. Spark has no Hadoop file system for `s3://` here, so the files are
   listed with Iceberg's own S3 client (`prefix_listing`). The first run, on 2026-12-15, found none in any table.
 

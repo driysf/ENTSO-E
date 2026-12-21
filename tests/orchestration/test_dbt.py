@@ -8,12 +8,20 @@ from dagster import (
     AssetMaterialization,
     AssetSelection,
     DagsterInstance,
+    DefaultScheduleStatus,
     DefaultSensorStatus,
+    build_schedule_context,
     evaluate_automation_conditions,
     materialize,
 )
 from dagster_dbt import DbtCliResource
-from eurogrid_orchestration.dbt import AUTOMATION, DBT_PROJECT, dbt_models
+from eurogrid_orchestration.dbt import (
+    AUTOMATION,
+    DBT_PROJECT,
+    METER_MODELS,
+    build_meter_models,
+    dbt_models,
+)
 from eurogrid_orchestration.definitions import defs
 from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG
 
@@ -48,6 +56,38 @@ def test_gold_depends_on_silver() -> None:
         AssetKey(["gold", "zone_hourly"])
         in dbt_models.asset_deps[AssetKey(["gold", "national_hourly"])]
     )
+
+
+def test_meter_models_read_the_stream_tables_and_the_devices() -> None:
+    stream = {
+        AssetKey(["bronze", "meter_readings"]),
+        AssetKey(["bronze", "meter_readings_quarantine"]),
+    }
+    clocks = AssetKey(["silver", "meter_clock_daily"])
+
+    assert dbt_models.asset_deps[clocks] == stream
+    assert dbt_models.asset_deps[AssetKey(["silver", "meter_readings"])] == {
+        *stream,
+        clocks,
+        AssetKey(["reference", "devices"]),
+    }
+
+
+def test_meter_models_are_built_every_6_hours_a_day_at_a_time_while_the_stream_runs() -> None:
+    meter = {
+        AssetKey(["silver", name])
+        for name in ("meter_readings", "meter_clock_daily", "meter_energy_15min")
+    }
+    assert METER_MODELS.resolve(defs.resolve_asset_graph()) == meter
+    assert build_meter_models.default_status == DefaultScheduleStatus.STOPPED
+    assert build_meter_models.cron_schedule == "25 */6 * * *"
+
+    moment = datetime(2026, 12, 14, 0, 25, tzinfo=UTC)
+    repository = defs.get_repository_def()
+    context = build_schedule_context(scheduled_execution_time=moment, repository_def=repository)
+    requests = build_meter_models.evaluate_tick(context).run_requests or []
+
+    assert [request.partition_key for request in requests] == ["2026-12-13", "2026-12-14"]
 
 
 def test_reference_tables_are_not_assets() -> None:

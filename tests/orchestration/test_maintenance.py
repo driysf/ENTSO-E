@@ -1,8 +1,8 @@
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from eurogrid_orchestration.maintenance import EVENT_TABLES, KEEP_EVENTS, events_cutoff
+from eurogrid_orchestration.maintenance import EVENT_TABLES, KEEP_EVENTS, events_cutoff, keep
 
 DBT_PROJECT = Path(__file__).parents[2] / "transform" / "dbt_project.yml"
 
@@ -27,3 +27,10 @@ def test_only_event_level_meter_tables_lose_old_rows() -> None:
         "bronze.meter_readings_rejected",
         "silver.meter_readings",
     }
+
+
+def test_the_streaming_tables_keep_their_snapshots_longer_than_kafka_keeps_events() -> None:
+    assert keep("bronze.meter_readings") == timedelta(days=3)
+    assert keep("bronze.meter_readings_rejected") == timedelta(days=3)
+    assert keep("silver.meter_readings") == timedelta(days=1)
+    assert keep("bronze.actual_load") == timedelta(days=1)

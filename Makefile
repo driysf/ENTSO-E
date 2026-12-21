@@ -49,10 +49,15 @@ dbt-build: ## Build and test the dbt models on the running stack (ARGS="--vars .
 up: .env ## Build and start the local stack
 	$(COMPOSE) up --detach --build --wait
 
-STREAM_CHECKS = $(COMPOSE) exec -T dagster-daemon dagster schedule $(1) check_stream_schedule -w /opt/dagster/workspace.yaml
+# The schedules that only make sense while the stream runs: its checks, the meter models and their
+# compaction.
+STREAM_SCHEDULES = failed=0; for name in check_stream_schedule build_meter_models_schedule \
+	compact_meter_readings_schedule; do \
+	$(COMPOSE) exec -T dagster-daemon dagster schedule $(1) $$name -w /opt/dagster/workspace.yaml \
+	|| failed=1; done; exit $$failed
 
 down: ## Stop the local stack (data is kept)
-	-$(call STREAM_CHECKS,stop)
+	-$(call STREAM_SCHEDULES,stop)
 	$(COMPOSE) --profile "*" down
 
 clean: ## Stop the local stack and DELETE its data
@@ -64,12 +69,12 @@ logs: ## Follow the stack logs
 smoke: ## Write with PyIceberg and read with DuckDB through the running catalog
 	$(COMPOSE) run --rm --build smoke
 
-stream: up ## Start the local stack, Kafka and the meter simulator, and check the stream every 5 minutes
+stream: up ## Start the local stack, Kafka and the meter simulator, its checks and the meter models
 	$(COMPOSE) up --detach --build --wait $(STREAMING)
-	$(call STREAM_CHECKS,start)
+	$(call STREAM_SCHEDULES,start)
 
-stream-down: ## Stop Kafka and the simulator and their checks, leave the rest running (data is kept)
-	-$(call STREAM_CHECKS,stop)
+stream-down: ## Stop Kafka, the simulator, their checks and the meter models; leave the rest running
+	-$(call STREAM_SCHEDULES,stop)
 	$(COMPOSE) rm --stop --force $(STREAMING)
 
 HOURS ?= 10

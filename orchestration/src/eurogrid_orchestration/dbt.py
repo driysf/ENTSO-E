@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Iterator, Mapping
+from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -12,11 +13,22 @@ from dagster import (
     AutomationCondition,
     AutomationConditionSensorDefinition,
     BackfillPolicy,
+    DefaultScheduleStatus,
     DefaultSensorStatus,
     PartitionMapping,
+    RunRequest,
+    ScheduleEvaluationContext,
     TimeWindowPartitionMapping,
+    define_asset_job,
+    schedule,
 )
-from dagster_dbt import DagsterDbtTranslator, DbtCliResource, DbtProject, dbt_assets
+from dagster_dbt import (
+    DagsterDbtTranslator,
+    DbtCliResource,
+    DbtProject,
+    build_dbt_asset_selection,
+    dbt_assets,
+)
 
 from eurogrid_orchestration.assets import DAYS_UP_TO_TOMORROW
 
@@ -80,3 +92,28 @@ AUTOMATION = AutomationConditionSensorDefinition(
     target=AssetSelection.assets(dbt_models),
     default_status=DefaultSensorStatus.RUNNING,
 )
+
+
+# The meter models read tables that the stream writes outside Dagster, so no update starts them:
+# a schedule builds yesterday and today, which covers events up to 6 hours late. Every 6 hours,
+# not every hour: each run rewrites its days, about 1 GB of files for two days (ADR 0013).
+METER_MODELS = build_dbt_asset_selection([dbt_models], dbt_select="path:models/silver/meter")
+METER_CRON = "25 */6 * * *"  # after the hourly compaction of the stream tables (:20)
+
+
+@schedule(
+    name="build_meter_models_schedule",
+    job=define_asset_job("build_meter_models", selection=METER_MODELS),
+    cron_schedule=METER_CRON,
+    execution_timezone="UTC",
+    default_status=DefaultScheduleStatus.STOPPED,  # `make stream` starts it
+)
+def build_meter_models(context: ScheduleEvaluationContext) -> list[RunRequest]:
+    """Build the meter models for yesterday, then today: a run per day, as two days in one run
+    would take more memory than dbt has (ADR 0013). The dbt pool runs them one at a time."""
+    moment = context.scheduled_execution_time
+    today = moment.astimezone(UTC).date()
+    return [
+        RunRequest(run_key=f"{moment.isoformat()} {day}", partition_key=str(day))
+        for day in (today - timedelta(days=1), today)
+    ]

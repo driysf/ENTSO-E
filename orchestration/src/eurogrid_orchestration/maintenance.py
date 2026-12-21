@@ -25,12 +25,16 @@ from pyspark.sql import SparkSession
 
 # Written every minute, so compacted every hour.
 STREAMING = Tables.of("meter_readings")
-# Longer than Kafka keeps events (2 days). After a crash, the streaming job looks for its last
-# batch in the snapshots, and it can only repeat batches whose events are still in Kafka.
-KEEP_SNAPSHOTS = timedelta(days=3)
+# For the tables the streaming job writes: longer than Kafka keeps events (2 days). After a crash,
+# the job looks for its last batch in the snapshots, and it can only repeat batches whose events
+# are still in Kafka.
+KEEP_STREAMING_SNAPSHOTS = timedelta(days=3)
+# For the others, a day. The meter models rewrite two days of events on each run (ADR 0013): the
+# files they replace are freed by the next night's maintenance instead of three nights later.
+KEEP_SNAPSHOTS = timedelta(days=1)
 # Files that no snapshot uses, left by writes that failed. A write in progress has not committed its
 # files yet either, so only files older than any write could take are removed.
-KEEP_ORPHAN_FILES = KEEP_SNAPSHOTS
+KEEP_ORPHAN_FILES = timedelta(days=3)
 # Meter events, about 8.6 million a day, are kept for the last 30 whole days and today; their
 # quarter-hours and clock days in silver are kept for good (ADR 0013). dbt's
 # meter_events_kept_days must match: the meter models never rebuild a day whose events are gone.
@@ -117,6 +121,15 @@ def _call(session: SparkSession, procedure: str, arguments: str) -> dict[str, An
     return rows[0].asDict() if rows else {}
 
 
+def keep(table: str) -> timedelta:
+    """How long the snapshots of a table are kept."""
+    streaming = {STREAMING.readings, STREAMING.quarantine, STREAMING.rejected}
+    namespace, _, name = table.partition(".")
+    return (
+        KEEP_STREAMING_SNAPSHOTS if namespace == NAMESPACE and name in streaming else KEEP_SNAPSHOTS
+    )
+
+
 def all_tables(catalog: Catalog) -> list[str]:
     """Return every table in the lakehouse, as namespace.table."""
     return sorted(
@@ -150,9 +163,31 @@ def maintain_all_tables(context: OpExecutionContext) -> None:
                 context.log.info(f"{table}: {deleted}")
             context.log.info(f"{table}: {compact(session, table)}")
             context.log.info(f"{table}: {rewrite_manifests(session, table)}")
-            context.log.info(f"{table}: {expire_snapshots(session, table, now - KEEP_SNAPSHOTS)}")
+            context.log.info(f"{table}: {expire_snapshots(session, table, now - keep(table))}")
             orphans = remove_orphan_files(session, table, now - KEEP_ORPHAN_FILES)
             context.log.info(f"{table}: {orphans}")
+
+
+# The table that the meter models rewrite every 6 hours (ADR 0013).
+METER_READINGS = "silver.meter_readings"
+
+
+# In the dbt pool, so never while the meter models write the table.
+@op(pool="dbt")
+def compact_meter_readings_table(context: OpExecutionContext) -> None:
+    """Drop the files that the last meter runs replaced, and their delete files. Left alone, they
+    pile up until the night, and each run reads them all: more memory than dbt has to spare."""
+    if METER_READINGS not in all_tables(connect(CatalogSettings.from_env())):
+        context.log.info(f"{METER_READINGS} does not exist yet")
+        return
+    with spark() as session:
+        context.log.info(f"{METER_READINGS}: {compact(session, METER_READINGS)}")
+
+
+@job
+def compact_meter_readings() -> None:
+    """Every 6 hours, after the meter models: compact silver.meter_readings."""
+    compact_meter_readings_table()
 
 
 @job
@@ -167,6 +202,14 @@ def maintain_lakehouse() -> None:
     files."""
     maintain_all_tables()
 
+
+# 15 minutes after the meter models start (dbt.METER_CRON); the pool makes it wait if they are late.
+COMPACT_METER_SCHEDULE = ScheduleDefinition(
+    job=compact_meter_readings,
+    cron_schedule="40 */6 * * *",
+    execution_timezone="UTC",
+    default_status=DefaultScheduleStatus.STOPPED,  # `make stream` starts it
+)
 
 MAINTENANCE_SCHEDULES = [
     ScheduleDefinition(
