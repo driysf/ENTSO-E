@@ -31,10 +31,16 @@ class Card:
     label: str
     value: str
     period: str  # what the value covers, for example "20 Dec (latest complete day)"
-    change: str = ""  # for example "+4.2 EUR/MWh vs today"
+    change: str = ""  # for example "+4.2 EUR/MWh vs today"; empty when there is no comparison
     direction: Literal["up", "down", "flat", ""] = ""
     history: Sequence[float | None] = field(default_factory=list)
     note: str = ""  # a second line, for example why a value is missing
+    empty: bool = False  # no value: `value` says why, `note` what to do
+
+
+def versus(change: str, against: str) -> str:
+    """`+4.2 EUR/MWh vs today`, or nothing when there is no change to show."""
+    return f"{change} {against}" if change and change != theme.NONE else ""
 
 
 def direction(change: float | None, tolerance: float = 0.0) -> Literal["up", "down", "flat", ""]:
@@ -47,12 +53,13 @@ def direction(change: float | None, tolerance: float = 0.0) -> Literal["up", "do
 
 
 ARROWS = {"up": "▲", "down": "▼", "flat": "▶", "": ""}
+MIN_SPARK_POINTS = 5  # fewer points make a line that suggests a trend it cannot show
 
 
 def sparkline(values: Sequence[float | None]) -> str:
-    """A small SVG line of the values; gaps stay gaps. Empty when there is nothing to draw."""
+    """A small SVG line of the values; gaps stay gaps. Empty with fewer than 5 values."""
     known = [value for value in values if value is not None and not math.isnan(value)]
-    if len(known) < 2:
+    if len(known) < MIN_SPARK_POINTS:
         return ""
     low, high = min(known), max(known)
     span = (high - low) or 1.0
@@ -95,33 +102,41 @@ def _value(text: str) -> str:
 
 
 def card_html(card: Card) -> str:
-    """The card as HTML; text is escaped."""
-    arrow = ARROWS[card.direction]
-    change = f"{arrow} {html.escape(card.change)}".strip()
-    parts = [
-        f'<div class="kpi-label">{html.escape(card.label)}</div>',
-        _value(card.value),
-        f'<div class="kpi-change">{change or "&nbsp;"}</div>',
-        f'<div class="kpi-spark">{sparkline(card.history) or "&nbsp;"}</div>',
-        f'<div class="kpi-period">{html.escape(card.period)}</div>',
-    ]
+    """The card as HTML; text is escaped. Lines with nothing to say are left out."""
+    parts = [f'<div class="kpi-label">{html.escape(card.label)}</div>']
+    if card.empty:
+        parts.append(f'<div class="kpi-empty">{html.escape(card.value)}</div>')
+    else:
+        parts.append(_value(card.value))
+        if card.change:
+            arrow = ARROWS[card.direction]
+            parts.append(
+                f'<div class="kpi-change">{f"{arrow} {html.escape(card.change)}".strip()}</div>'
+            )
+        if spark := sparkline(card.history):
+            parts.append(f'<div class="kpi-spark">{spark}</div>')
+    footer = [f'<div class="kpi-period">{html.escape(card.period)}</div>'] if card.period else []
     if card.note:
-        parts.append(f'<div class="kpi-note">{html.escape(card.note)}</div>')
+        footer.append(f'<div class="kpi-note">{html.escape(card.note)}</div>')
+    parts.append(f'<div class="kpi-footer">{"".join(footer)}</div>')
     return f'<div class="kpi">{"".join(parts)}</div>'
 
 
 STYLE = f"""
 <style>
 .block-container {{ padding-top: 2.2rem; padding-bottom: 2rem; }}
-.kpi {{ border: 1px solid {theme.BORDER}; border-radius: 8px; padding: 12px 16px 10px;
-        min-height: 178px; background: {theme.SURFACE}; margin-bottom: 1rem; }}
+.kpi-row {{ display: grid; gap: 1rem; margin-bottom: 1rem; }}
+.kpi {{ border: 1px solid {theme.BORDER}; border-radius: 8px; padding: 12px 16px;
+        background: {theme.SURFACE}; display: flex; flex-direction: column; min-width: 0; }}
 .kpi-label {{ color: {theme.MUTED}; font-size: 0.85rem; font-weight: 600; }}
-.kpi-value {{ color: {theme.TEXT}; font-size: 1.75rem; font-weight: 600; line-height: 1.3;
-              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
-.kpi-unit {{ font-size: 0.95rem; font-weight: 500; color: {theme.MUTED}; }}
+.kpi-value {{ color: {theme.TEXT}; font-size: 2.1rem; font-weight: 650; line-height: 1.2;
+              margin: 2px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.kpi-unit {{ font-size: 1rem; font-weight: 500; color: {theme.MUTED}; }}
+.kpi-empty {{ color: {theme.MUTED}; font-size: 1.15rem; font-weight: 600; margin: 8px 0 4px; }}
 .kpi-change {{ color: {theme.TEXT}; font-size: 0.85rem; }}
-.kpi-spark {{ margin: 6px 0 2px; height: {SPARK_HEIGHT}px; }}
-.kpi-period, .kpi-note {{ color: {theme.MUTED}; font-size: 0.78rem; }}
+.kpi-spark {{ margin: 6px 0 0; height: {SPARK_HEIGHT}px; }}
+.kpi-footer {{ margin-top: auto; padding-top: 6px; }}
+.kpi-period, .kpi-note {{ color: {theme.MUTED}; font-size: 0.78rem; line-height: 1.35; }}
 </style>
 """
 
@@ -134,11 +149,14 @@ def page(title: str, subtitle: str) -> None:
 
 
 def cards(items: Sequence[Card], per_row: int = 3) -> None:
-    """KPI cards, `per_row` to a row, so that values never need truncating."""
+    """KPI cards in rows of `per_row`; the cards of a row share one height."""
     for first in range(0, len(items), per_row):
-        row = items[first : first + per_row]
-        for column, card in zip(st.columns(per_row, gap="medium"), row, strict=False):
-            column.markdown(card_html(card), unsafe_allow_html=True)
+        row = "".join(card_html(card) for card in items[first : first + per_row])
+        st.markdown(
+            f'<div class="kpi-row" style="grid-template-columns: repeat({per_row}, 1fr)">'
+            f"{row}</div>",
+            unsafe_allow_html=True,
+        )
 
 
 def chart(
@@ -148,8 +166,10 @@ def chart(
     table: pd.DataFrame | None = None,
     key: str | None = None,
 ) -> None:
-    """A chart with its title, how to read it, and its numbers in a table beneath."""
-    st.markdown(f"#### {title}")
+    """A chart with its title (left out when the page wrote it), how to read it, and its numbers
+    in a table beneath."""
+    if title:
+        st.markdown(f"#### {title}")
     st.caption(caption)
     st.plotly_chart(figure, width="stretch", config=CHART_CONFIG, key=key)
     if table is not None and not table.empty:

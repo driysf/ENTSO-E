@@ -1,10 +1,11 @@
 """Market: how prices formed over the period, and why (docs/dashboard-spec.md, page 1)."""
 
 import pandas as pd
+import plotly.graph_objects as go
 import streamlit as st
 
 from eurogrid_dashboard import charts, clock, components, filters, queries, theme
-from eurogrid_dashboard.components import Card, direction
+from eurogrid_dashboard.components import Card, direction, versus
 from eurogrid_dashboard.freshness import Source
 from eurogrid_dashboard.source import freshness, read
 from eurogrid_dashboard.transforms import change, daily, day_range, ratio, split, total
@@ -15,9 +16,9 @@ before = chosen.previous()
 
 components.page(
     "Market",
-    f"{chosen.start:%a %d %b} to {chosen.end:%a %d %b %Y} (Rome), {len(chosen.zones)} of "
-    f"{len(theme.ZONES)} zones. Prices are the zones' day-ahead prices; Italy's is weighted by "
-    "load.",
+    f"{chosen.start:%a %d %b} to {chosen.end:%a %d %b %Y} (Rome). "
+    f"{theme.zones_text(chosen.zones)}. Prices are the zones' day-ahead prices; "
+    "Italy's is weighted by load.",
 )
 checked: list[Source] = []
 with components.section("data freshness"):
@@ -32,6 +33,7 @@ if not chosen.zones:
 ZONES = chosen.zones
 PERIOD_DAYS = day_range(chosen.start, chosen.end)
 VERSUS = f"vs the {before.days} days before"
+ZONE_TEXT = theme.zones_text(ZONES)
 
 
 def period_cards(days: pd.DataFrame) -> list[Card]:
@@ -75,8 +77,8 @@ def period_cards(days: pd.DataFrame) -> list[Card]:
         Card(
             "Mean price",
             theme.eur_mwh(price),
-            f"{len(ZONES)} zones, load-weighted",
-            theme.signed(price_change, theme.eur_mwh) + f" {VERSUS}",
+            f"{ZONE_TEXT}, load-weighted",
+            versus(theme.signed(price_change, theme.eur_mwh), VERSUS),
             direction(price_change, 0.05),
             daily(shares, "local_date", "price", PERIOD_DAYS),
         ),
@@ -84,7 +86,7 @@ def period_cards(days: pd.DataFrame) -> list[Card]:
             "Dearest hour",
             theme.eur_mwh(peak_now),
             f"{peak_hour:%a %d %b, %H:%M} Rome" if peak_hour is not None else "No prices",
-            theme.signed(peak_change, theme.eur_mwh) + f" {VERSUS}",
+            versus(theme.signed(peak_change, theme.eur_mwh), VERSUS),
             direction(peak_change, 0.05),
             daily(shares, "local_date", "price_max", PERIOD_DAYS),
             "Highest hourly price of the selected zones together.",
@@ -93,7 +95,7 @@ def period_cards(days: pd.DataFrame) -> list[Card]:
             "Hours with split zones",
             theme.share(spread),
             f"Zonal spread of {queries.CONGESTED_EUR_MWH} EUR/MWh or more",
-            (theme.points(spread_change) if spread_change is not None else "") + f" {VERSUS}",
+            versus(theme.points(spread_change), VERSUS),
             direction(spread_change, 0.0005),
             daily(shares, "local_date", "congested", PERIOD_DAYS),
             "A sign of congestion between zones. Needs two zones or more.",
@@ -102,7 +104,7 @@ def period_cards(days: pd.DataFrame) -> list[Card]:
             "Renewable share",
             theme.share(share),
             f"Energy-weighted; generation up to {reach}",
-            (theme.points(share_change) if share_change is not None else "") + f" {VERSUS}",
+            versus(theme.points(share_change), VERSUS),
             direction(share_change, 0.0005),
             daily(shares, "local_date", "renewable", PERIOD_DAYS),
         ),
@@ -115,11 +117,11 @@ with components.section("the KPIs"):
 
 st.write("")
 with components.section("the price heatmap"):
-    zone = st.selectbox(
+    zone = st.columns([1, 3])[0].selectbox(
         "Zone of the heatmap",
         [theme.ITALY, *ZONES],
         format_func=lambda name: (
-            "Italy (all zones, load-weighted)" if name == theme.ITALY else name
+            "Italy (load-weighted)" if name == theme.ITALY else theme.zone_name(name)
         ),
         key="market_heatmap_zone",
     )
@@ -129,12 +131,18 @@ with components.section("the price heatmap"):
         components.empty("No prices in this period: run the ENTSO-E backfill (see the README).")
     else:
         components.chart(
-            f"Price by hour of day and {'week' if weekly else 'date'}, {zone}",
+            f"Price by hour of day and {'week' if weekly else 'date'}, {theme.zone_name(zone)}",
             "Each cell is the mean price of that hour (Rome time); darker is dearer. Read down a "
             "column for the day's shape, across a row for how an hour drifts.",
             charts.heatmap(cells, "EUR/MWh", weekly),
             cells.pivot_table(index="hour", columns="day", values="price").reset_index(),
         )
+
+
+def with_now(figure: go.Figure) -> go.Figure:
+    """A "now" line when the period reaches today or tomorrow."""
+    return charts.now_line(figure, now) if chosen.end >= today else figure
+
 
 step = queries.grain(chosen.days, 2)
 steps = pd.DataFrame()
@@ -145,15 +153,21 @@ with components.section("the zonal spread"):
     elif steps["spread"].dropna().empty:
         components.empty("No hour in this period has prices for two zones or more.")
     else:
+        named = steps.assign(
+            dearest=steps["dearest_zone"].map(lambda code: f"{theme.zone_name(code)} ({code})"),
+            cheapest=steps["cheapest_zone"].map(lambda code: f"{theme.zone_name(code)} ({code})"),
+        )
         components.chart(
             "Zonal spread",
             "Dearest minus cheapest selected zone. Zero when the market is coupled, so each spike "
             f"is congestion between zones. Highest per {step.label}.",
-            charts.area(
-                steps,
-                charts.Line("spread", "Spread", theme.SERIES[6], "EUR/MWh"),
-                ("dearest_zone", "cheapest_zone"),
-                "<br>dearest %{customdata[1]}<br>cheapest %{customdata[2]}",
+            with_now(
+                charts.area(
+                    named,
+                    charts.Line("spread", "Spread", theme.SERIES[6], "EUR/MWh"),
+                    ("dearest", "cheapest"),
+                    "<br>dearest %{customdata[1]}<br>cheapest %{customdata[2]}",
+                )
             ),
             steps[["ts_local", "ts_utc", "spread", "dearest_zone", "cheapest_zone"]],
         )
@@ -208,19 +222,25 @@ with components.section("residual load and price"):
             "Residual load and price",
             "Residual load (load minus wind and solar) above, price below, on one time axis: the "
             f"price follows what wind and solar leave to the other plants. Means per {step.label}.",
-            charts.aligned(
-                shown,
-                charts.Aligned(
-                    [
-                        charts.Panel(
-                            "Residual load, GW",
-                            [charts.Line("residual_gw", "Residual load", theme.SERIES[2], "GW")],
-                        ),
-                        charts.Panel(
-                            "Price, EUR/MWh",
-                            [charts.Line("price", "Price", theme.ITALY_COLOR, "EUR/MWh")],
-                        ),
-                    ]
+            with_now(
+                charts.aligned(
+                    shown,
+                    charts.Aligned(
+                        [
+                            charts.Panel(
+                                "Residual load, GW",
+                                [
+                                    charts.Line(
+                                        "residual_gw", "Residual load", theme.SERIES[2], "GW"
+                                    )
+                                ],
+                            ),
+                            charts.Panel(
+                                "Price, EUR/MWh",
+                                [charts.Line("price", "Price", theme.ITALY_COLOR, "EUR/MWh")],
+                            ),
+                        ]
+                    ),
                 ),
             ),
             shown[["ts_local", "ts_utc", "residual_mw", "price"]],

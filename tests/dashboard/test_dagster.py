@@ -4,7 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import pytest
-from eurogrid_dashboard.dagster import FailingCheck, health, summarise
+from eurogrid_dashboard.dagster import FailingCheck, health, stopped_jobs, summarise
 
 NOW = datetime(2026, 3, 30, 17, tzinfo=UTC)
 
@@ -18,13 +18,18 @@ def run(hours_ago: float, status: str) -> dict[str, Any]:
     }
 
 
-def node(asset: str, *checks: tuple[str, str | None, bool | None, str]) -> dict[str, Any]:
+def node(
+    asset: str,
+    *checks: tuple[str, str | None, bool | None, str],
+    jobs: tuple[str, ...] = ("check_tables",),
+) -> dict[str, Any]:
     return {
         "assetKey": {"path": asset.split("/")},
         "assetChecksOrError": {
             "checks": [
                 {
                     "name": name,
+                    "jobNames": ["__ASSET_JOB", *jobs],
                     "executionForLatestMaterialization": None
                     if status is None
                     else {
@@ -99,3 +104,43 @@ def test_an_error_from_dagster_is_raised() -> None:
 
     with pytest.raises(RuntimeError, match="database is down"):
         health(NOW, send)
+
+
+STREAM = node(
+    "bronze/meter_readings",
+    ("stream_fresh", "FAILED", False, "ERROR"),
+    ("stream_lag", "FAILED", False, "ERROR"),
+    jobs=("check_stream",),
+)
+
+
+def schedules(stream: str) -> list[dict[str, Any]]:
+    return [
+        {"pipelineName": "check_stream", "scheduleState": {"status": stream}},
+        {"pipelineName": "check_tables", "scheduleState": {"status": "RUNNING"}},
+    ]
+
+
+def test_checks_of_a_stream_stopped_with_stream_down_are_paused_not_failing() -> None:
+    state = summarise([], [STREAM], NOW, schedules=schedules("STOPPED"))
+
+    assert state.failing == []
+    assert [check.check for check in state.paused] == ["stream_fresh", "stream_lag"]
+    assert state.stream_stopped
+
+
+def test_checks_of_a_running_stream_fail() -> None:
+    state = summarise([], [STREAM], NOW, schedules=schedules("RUNNING"))
+
+    assert [check.check for check in state.failing] == ["stream_fresh", "stream_lag"]
+    assert state.paused == [] and not state.stream_stopped
+
+
+def test_a_job_with_any_running_schedule_is_not_stopped() -> None:
+    both = [
+        {"pipelineName": "actual_load_job", "scheduleState": {"status": "STOPPED"}},
+        {"pipelineName": "actual_load_job", "scheduleState": {"status": "RUNNING"}},
+        {"pipelineName": "check_stream", "scheduleState": {"status": "STOPPED"}},
+    ]
+
+    assert stopped_jobs(both) == {"check_stream"}

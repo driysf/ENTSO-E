@@ -6,7 +6,7 @@ can run them on a DuckDB file. Table and column names in the SQL are constants; 
 parameters. Days are Rome days, both ends included.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, NamedTuple
 
 from eurogrid_dashboard import theme
@@ -97,6 +97,20 @@ def _zone_hours() -> str:
 
 
 # --- freshness -------------------------------------------------------------------------------
+
+
+OVERVIEW_SPARK_DAYS = 14
+
+
+def overview(today: date) -> dict[str, Query]:
+    """The Overview's queries, also run by `serve.py` to warm the cache before the first visit."""
+    spark_start = today - timedelta(days=OVERVIEW_SPARK_DAYS - 1)
+    return {
+        "prices": italy_prices(spark_start, today + timedelta(days=1)),
+        "days": italy_days(today - timedelta(days=OVERVIEW_SPARK_DAYS + 1), today),
+        "meter_days": meter_days(spark_start, today, theme.ZONES),
+        "meter_quarters": meter_quarters((today - timedelta(days=1), today), theme.ZONES),
+    }
 
 
 def latest() -> Query:
@@ -475,6 +489,19 @@ def meter_days(start: date, end: date, zones: tuple[str, ...]) -> Query:
         where {_meters_where()}
         group by day
         order by day
+        """,
+        (start, end, list(zones)),
+    )
+
+
+def meter_coverage(start: date, end: date, zones: tuple[str, ...]) -> Query:
+    """The quarter-hours with meter data, for the minimum-data rules of the Meter fleet charts."""
+    return (
+        f"""
+        select distinct ts_utc
+        from {METER_ENERGY}
+        where device_type = 'meter' and {_meters_where()}
+        order by ts_utc
         """,
         (start, end, list(zones)),
     )

@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from eurogrid_dashboard import charts, clock, components, dagster, queries, theme
-from eurogrid_dashboard.components import Card, direction
+from eurogrid_dashboard.components import Card, direction, versus
 from eurogrid_dashboard.freshness import Source
 from eurogrid_dashboard.source import freshness, health, read, read_or_none
 from eurogrid_dashboard.transforms import (
@@ -22,12 +22,19 @@ from eurogrid_dashboard.transforms import (
 
 now, today = clock.now(), clock.today()
 tomorrow, yesterday = today + timedelta(days=1), today - timedelta(days=1)
-SPARK_DAYS = 14
+SPARK_DAYS = queries.OVERVIEW_SPARK_DAYS
+QUERIES = queries.overview(today)
 
-components.page(
-    "Italy today and tomorrow",
-    f"{today:%A %d %B %Y}, Rome. All of Italy: the sidebar filters do not apply to this page.",
-)
+components.page("Italy today and tomorrow", f"{today:%A %d %B %Y}, Rome. All of Italy.")
+
+state: dagster.Health | None = None
+health_error = ""
+if dagster.url() is not None:
+    try:
+        state = health(now.replace(second=0, microsecond=0))
+    except Exception as error:  # Dagster down must not take the page down
+        health_error = str(error)
+stream_stopped = state is not None and state.stream_stopped
 
 checked: list[Source] = []
 with components.section("data freshness"):
@@ -48,15 +55,23 @@ def price_card(prices: pd.DataFrame) -> Card:
             "Tomorrow's price, Italy",
             theme.eur_mwh(ahead.price),
             f"{tomorrow:%a %d %b}, daily mean of the price proxy",
-            theme.signed(difference, theme.eur_mwh) + " vs today",
+            versus(theme.signed(difference, theme.eur_mwh), "vs today"),
             direction(difference, 0.05),
             history,
             "Weighted with last week's load." if ahead.estimated else "",
         )
     current = by_day.get(today)
+    if current is None:
+        return Card(
+            "Today's price, Italy",
+            "No prices yet",
+            "",
+            note="Run the ENTSO-E backfill (see the README).",
+            empty=True,
+        )
     return Card(
         "Today's price, Italy",
-        theme.eur_mwh(current.price if current else None),
+        theme.eur_mwh(current.price),
         f"{today:%a %d %b}, daily mean of the price proxy",
         history=history,
         note="Tomorrow's prices are published about 14:00 UTC and fetched at 15:30 UTC.",
@@ -66,10 +81,11 @@ def price_card(prices: pd.DataFrame) -> Card:
 def system_cards(days: pd.DataFrame) -> list[Card]:
     latest = latest_complete(days)
     if latest is None:
-        missing = "No complete day of generation yet."
+        missing = "No complete day yet"
+        note = "Load and generation arrive the day after."
         return [
-            Card("Renewable share", theme.NONE, missing),
-            Card("Residual load peak", theme.NONE, missing),
+            Card("Renewable share", missing, "", note=note, empty=True),
+            Card("Residual load peak", missing, "", note=note, empty=True),
         ]
     day = as_date(latest["local_date"])
     before = previous_row(days, day)
@@ -86,7 +102,7 @@ def system_cards(days: pd.DataFrame) -> list[Card]:
             "Renewable share",
             theme.share(latest["renewable_share"]),
             period,
-            (theme.points(share_change) if share_change is not None else "") + " vs the day before",
+            versus(theme.points(share_change), "vs the day before"),
             direction(share_change, 0.0005),
             daily(days, "local_date", "renewable_share", spark),
         ),
@@ -94,7 +110,7 @@ def system_cards(days: pd.DataFrame) -> list[Card]:
             "Residual load peak",
             theme.power(latest["residual_peak_mw"]),
             period,
-            theme.signed(peak_change, theme.power) + " vs the day before",
+            versus(theme.signed(peak_change, theme.power), "vs the day before"),
             direction(peak_change, 1),
             daily(days, "local_date", "residual_peak_mw", spark),
             "Load minus wind and solar, highest hour.",
@@ -103,39 +119,33 @@ def system_cards(days: pd.DataFrame) -> list[Card]:
 
 
 def fleet_card() -> Card:
-    days = read_or_none(
-        queries.meter_days(today - timedelta(days=SPARK_DAYS - 1), today, theme.ZONES)
+    days = read_or_none(QUERIES["meter_days"])
+    quarters = read_or_none(QUERIES["meter_quarters"])
+    action = (
+        "The stream is stopped (make stream-down); make stream starts it."
+        if stream_stopped
+        else "Start the stream with make stream."
     )
-    quarters = read_or_none(queries.meter_quarters((yesterday, today), theme.ZONES))
     if days is None or quarters is None:
-        return Card(
-            "Fleet energy today",
-            theme.NONE,
-            "Simulated meters",
-            note="No meter tables yet: start the stream with make stream.",
-        )
+        return Card("Fleet energy today", "No meter tables yet", "", note=action, empty=True)
     progress = so_far(quarters, today, "net_wh")
+    if progress.today is None or progress.until is None:
+        return Card("Fleet energy today", "No meter data today", "", note=action, empty=True)
     history = daily(
         days.assign(net_mwh=days["net_wh"] / 1e6),
         "day",
         "net_mwh",
         day_range(today - timedelta(days=SPARK_DAYS - 1), today),
     )
-    if progress.today is None or progress.until is None:
-        return Card(
-            "Fleet energy today",
-            theme.NONE,
-            "Net import of the simulated meters",
-            history=history,
-            note="No meter data today: start the stream with make stream.",
-        )
     difference = change(progress.today, progress.yesterday)
     return Card(
         "Fleet energy today",
         theme.energy(progress.today / 1e6),
-        f"Net import until {progress.until:%H:%M} Rome",
-        theme.signed(None if difference is None else difference / 1e6, theme.energy)
-        + " vs yesterday, same hours",
+        f"Net import of the simulated meters until {progress.until:%H:%M} Rome",
+        versus(
+            theme.signed(None if difference is None else difference / 1e6, theme.energy),
+            "vs yesterday, same hours",
+        ),
         direction(difference, 0),
         history,
     )
@@ -143,35 +153,48 @@ def fleet_card() -> Card:
 
 def freshness_card() -> Card:
     if not checked:
-        return Card(
-            "Data freshness", theme.NONE, "Sources against their schedules", note="Could not check."
-        )
-    behind = [source.name for source in checked if source.late]
-    on_time = len(checked) - len(behind)
+        return Card("Data freshness", "Could not check", "", empty=True)
+    paused = {"meter data"} if stream_stopped else set()
+    behind = [source.name for source in checked if source.late and source.name not in paused]
+    expected = len(checked) - len(paused)
+    notes = ["Observed weather is ERA5, about 6 days late by design."]
+    if paused:
+        notes.insert(0, "Meter data paused: the stream is stopped.")
     return Card(
         "Data freshness",
-        f"{on_time} of {len(checked)} on time",
+        f"{expected - len(behind)} of {expected} on time",
         "Sources against their schedules",
         ("Late: " + ", ".join(behind)) if behind else "All on time",
-        "" if not behind else "down",
-        note="Observed weather is ERA5, about 6 days late by design.",
+        "down" if behind else "flat",
+        note=" ".join(notes),
     )
+
+
+def _names(checks: list[dagster.FailingCheck]) -> str:
+    return ", ".join(f"{check.check} ({check.asset})" for check in checks)
 
 
 def health_card() -> Card:
     if dagster.url() is None:
         return Card(
-            "Pipeline health", theme.NONE, "Dagster", note="DAGSTER_GRAPHQL_URL is not set."
+            "Pipeline health",
+            "Not connected",
+            "",
+            note="DAGSTER_GRAPHQL_URL is not set.",
+            empty=True,
         )
-    try:
-        state = health(now.replace(second=0, microsecond=0))
-    except Exception as error:
-        return Card(
-            "Pipeline health", theme.NONE, "Dagster", note=f"Dagster is not reachable: {error}"
-        )
+    if state is None:
+        return Card("Pipeline health", "Dagster not reachable", "", note=health_error, empty=True)
     errors = [check for check in state.failing if check.severity == "ERROR"]
-    warnings = len(state.failing) - len(errors)
-    value = "All checks pass" if not state.failing else f"{len(errors)} failing, {warnings} warning"
+    warnings = [check for check in state.failing if check.severity != "ERROR"]
+    value = f"{len(errors)} failing" if errors else "Healthy"
+    notes = []
+    if errors:
+        notes.append(f"Failing: {_names(errors)}.")
+    if warnings:
+        notes.append(f"Warning: {_names(warnings)}.")
+    if state.paused:
+        notes.append(f"{len(state.paused)} checks paused: their schedules are stopped.")
     difference = state.failed_last_24h - state.failed_24h_before
     return Card(
         "Pipeline health",
@@ -180,6 +203,7 @@ def health_card() -> Card:
         f"{state.failed_last_24h} failed runs in 24 h ({difference:+d} vs the 24 h before)",
         direction(difference),
         list(state.failed_per_day.values()),
+        " ".join(notes),
     )
 
 
@@ -187,8 +211,8 @@ cards: list[Card] = []
 prices = pd.DataFrame()
 days = pd.DataFrame()
 with components.section("the KPIs"):
-    prices = read(*queries.italy_prices(today - timedelta(days=SPARK_DAYS - 1), tomorrow))
-    days = read(*queries.italy_days(today - timedelta(days=SPARK_DAYS + 1), today))
+    prices = read(*QUERIES["prices"])
+    days = read(*QUERIES["days"])
     cards = [price_card(prices), *system_cards(days), fleet_card(), freshness_card(), health_card()]
 if cards:
     components.cards(cards)
@@ -202,23 +226,28 @@ with components.section("prices"):
         )
     else:
         shown = recent.assign(
+            cheapest=recent["cheapest_zone"].map(lambda zone: f"{theme.zone_name(zone)} ({zone})"),
+            dearest=recent["dearest_zone"].map(lambda zone: f"{theme.zone_name(zone)} ({zone})"),
             weights=recent["estimated_weights"].map(
                 {True: "last week's load", False: "actual load"}
-            )
+            ),
         )
         components.chart(
             "Italy's price, yesterday to tomorrow",
             "The line is Italy's load-weighted price proxy per hour; the band runs from the "
             "cheapest to the dearest zone, so a wide band means the zones split.",
-            charts.band_line(
-                shown,
-                charts.Line("price", "Italy (proxy)", theme.ITALY_COLOR, "EUR/MWh"),
-                "low",
-                "high",
-                "Cheapest to dearest zone",
-                ("cheapest_zone", "low", "dearest_zone", "high", "weights"),
-                "<br>cheapest %{customdata[1]} %{customdata[2]:,.1f}<br>dearest %{customdata[3]} "
-                "%{customdata[4]:,.1f}<br>weights: %{customdata[5]}",
+            charts.now_line(
+                charts.band_line(
+                    shown,
+                    charts.Line("price", "Italy (proxy)", theme.ITALY_COLOR, "EUR/MWh"),
+                    "low",
+                    "high",
+                    "Cheapest to dearest zone",
+                    ("cheapest", "low", "dearest", "high", "weights"),
+                    "<br>cheapest %{customdata[1]} %{customdata[2]:,.1f}<br>dearest "
+                    "%{customdata[3]} %{customdata[4]:,.1f}<br>weights: %{customdata[5]}",
+                ),
+                now,
             ),
             shown[
                 [

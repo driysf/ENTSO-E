@@ -6,7 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from eurogrid_dashboard import charts, clock, components, filters, queries, theme
-from eurogrid_dashboard.components import Card, direction
+from eurogrid_dashboard.components import Card, direction, versus
 from eurogrid_dashboard.freshness import Source
 from eurogrid_dashboard.source import freshness, read
 from eurogrid_dashboard.transforms import change, daily, day_range, ratio, split, total
@@ -16,12 +16,14 @@ chosen = filters.current(today)
 before = chosen.previous()
 CURVE_DAYS = 30
 SOURCES = ["generation", "observed weather", "weather forecast"]
-ERA5_LABEL = "ERA5 observations arrive ~6 days late: forecast weather"
+ERA5_LABEL = "Last ERA5 observation"
+DEFAULT_ZONE = "IT_SOUTH"  # windier than the north, so its power curve says more
 
 components.page(
     "Renewables vs weather",
-    f"{chosen.start:%a %d %b} to {chosen.end:%a %d %b %Y} (Rome). Observed weather is ERA5 "
-    "reanalysis at a few points per zone; the forecast is the one issued the day before.",
+    f"{chosen.start:%a %d %b} to {chosen.end:%a %d %b %Y} (Rome). "
+    f"{theme.zones_text(chosen.zones)}. Observed weather is ERA5 reanalysis at a few points per "
+    "zone; the forecast is the one issued the day before.",
 )
 checked: list[Source] = []
 with components.section("data freshness"):
@@ -45,8 +47,8 @@ def energy_card(label: str, column: str, now_: pd.DataFrame, then: pd.DataFrame)
     return Card(
         label,
         theme.energy(current),
-        f"{len(ZONES)} zones, this period",
-        theme.signed(difference, theme.energy) + f" {VERSUS}",
+        f"{theme.zones_text(ZONES)}, this period",
+        versus(theme.signed(difference, theme.energy), VERSUS),
         direction(difference, 0.5),
         daily(gwh, "local_date", "gwh", PERIOD_DAYS),
     )
@@ -55,7 +57,7 @@ def energy_card(label: str, column: str, now_: pd.DataFrame, then: pd.DataFrame)
 def weather_card() -> Card:
     observed = next((item for item in checked if item.name == "observed weather"), None)
     if observed is None or observed.reaches is None:
-        return Card("Last observed weather", theme.NONE, "ERA5", note="No observed weather yet.")
+        return Card("Last observed weather", "None yet", "ERA5", empty=True)
     local = observed.reaches.astimezone(clock.ROME)
     return Card(
         "Last observed weather",
@@ -83,7 +85,7 @@ def period_cards(days: pd.DataFrame) -> list[Card]:
             "Wind and solar share",
             theme.share(share),
             "Of all generation, energy-weighted",
-            (theme.points(share_change) if share_change is not None else "") + f" {VERSUS}",
+            versus(theme.points(share_change), VERSUS),
             direction(share_change, 0.0005),
             daily(shares, "local_date", "share", PERIOD_DAYS),
         ),
@@ -109,7 +111,14 @@ def curve_days() -> tuple[date, date]:
 
 
 st.write("")
-zone = st.selectbox("Zone of the charts below", ZONES, key="renewables_zone")
+zone = st.columns([1, 3])[0].selectbox(
+    "Zone of the charts below",
+    ZONES,
+    index=ZONES.index(DEFAULT_ZONE) if DEFAULT_ZONE in ZONES else 0,
+    format_func=theme.zone_name,
+    key="renewables_zone",
+)
+ZONE = theme.zone_name(zone)
 left, right = st.columns(2, gap="large")
 CURVES = {
     "wind": (
@@ -138,12 +147,12 @@ for column, kind in ((left, "wind"), (right, "solar")):
         points, bins = read(*sample_query), read(*bins_query)
         if points.empty:
             components.empty(
-                f"No hour of {zone} from {curve_start:%d %b} to {curve_end:%d %b} has both "
+                f"No hour of {ZONE} from {curve_start:%d %b} to {curve_end:%d %b} has both "
                 f"{kind} output and observed weather."
             )
             continue
         components.chart(
-            f"{title}, {zone}, {curve_start:%d %b} to {curve_end:%d %b}",
+            f"{title}, {ZONE}, {curve_start:%d %b} to {curve_end:%d %b}",
             f"One dot per observed hour; the line is the median output per {width:g} {unit}, the "
             "band its middle half. Where the line flattens, output saturates."
             + (
@@ -180,45 +189,60 @@ with components.section("output and weather over time"):
         else ("solar_mw", "radiation_observed", "radiation_forecast")
     )
     if hours.empty or hours[[output, observed, forecast]].dropna(how="all").empty:
-        components.empty(f"No {kind} output or weather for {zone} in this period.")
+        components.empty(f"No {kind} output or weather for {ZONE} in this period.")
     else:
         _title, x_title, y_title, color, _width, unit = CURVES[kind]
-        spans = []
+        # ERA5 ends inside the period: a line where it ends, and the forecast hours shaded.
+        # It ends before the period: everything is forecast, which the caption says, unshaded.
+        spans, ends = [], None
+        first, last = pd.Timestamp(hours["ts_local"].min()), pd.Timestamp(hours["ts_local"].max())
         until = hours["observed_until"].dropna()
         if not until.empty:
             ends = pd.Timestamp(until.iloc[0]).tz_convert(clock.ROME).tz_localize(None)
-            last = pd.Timestamp(hours["ts_local"].max())
-            if ends < last:
-                spans.append(charts.Span(max(ends, hours["ts_local"].min()), last, ERA5_LABEL))
+        partly = ends is not None and first < ends < last
+        if partly:
+            spans.append(charts.Span(ends, last))
+        coverage = (
+            "Solid weather is observed (ERA5); dashed is the forecast, shaded after the last ERA5 "
+            "observation."
+            if partly
+            else "All of it is the forecast (dashed): the last ERA5 observation, "
+            f"{ends:%d %b %H:%M}, is before the period."
+            if ends is not None and ends <= first
+            else "Weather is observed (ERA5)."
+        )
         weather = "Wind speed" if kind == "wind" else "Radiation"
-        components.chart(
-            f"{kind.capitalize()} output and weather, {zone}",
-            "Output above, weather below, on one time axis. Solid weather is observed (ERA5); "
-            f"dashed is the forecast, in the shaded hours ERA5 does not cover yet. Means per "
-            f"{step.label}.",
-            charts.aligned(
-                hours,
-                charts.Aligned(
-                    [
-                        charts.Panel(y_title, [charts.Line(output, "Output", color, "MW", 0)]),
-                        charts.Panel(
-                            x_title,
-                            [
-                                charts.Line(observed, f"{weather}, observed", theme.TEXT, unit),
-                                charts.Line(
-                                    forecast,
-                                    f"{weather}, forecast",
-                                    theme.TEXT,
-                                    unit,
-                                    dash=theme.FORECAST_DASH,
-                                    opacity=theme.FORECAST_OPACITY,
-                                ),
-                            ],
-                        ),
-                    ],
-                    spans,
-                ),
+        figure = charts.aligned(
+            hours,
+            charts.Aligned(
+                [
+                    charts.Panel(y_title, [charts.Line(output, "Output", color, "MW", 0)]),
+                    charts.Panel(
+                        x_title,
+                        [
+                            charts.Line(observed, f"{weather}, observed", theme.TEXT, unit),
+                            charts.Line(
+                                forecast,
+                                f"{weather}, forecast",
+                                theme.TEXT,
+                                unit,
+                                dash=theme.FORECAST_DASH,
+                                opacity=theme.FORECAST_OPACITY,
+                            ),
+                        ],
+                    ),
+                ],
+                spans,
             ),
+        )
+        if partly:
+            charts.mark(figure, ends, ERA5_LABEL, dash="dash")
+        if chosen.end >= today:
+            charts.now_line(figure, now)
+        components.chart(
+            f"{kind.capitalize()} output and weather, {ZONE}",
+            f"Output above, weather below, on one time axis. {coverage} Means per {step.label}.",
+            figure,
             hours[["ts_local", "ts_utc", output, observed, forecast]],
         )
 

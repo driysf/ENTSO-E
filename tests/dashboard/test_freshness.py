@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 from eurogrid_dashboard.clock import ago, day_end, day_start, rome
@@ -73,3 +74,15 @@ def test_times_are_told_in_rome_time_and_utc() -> None:
     assert ago(AFTERNOON - timedelta(minutes=40), AFTERNOON) == "40 min"
     clocks_go_forward = date(2026, 3, 29)
     assert day_end(clocks_go_forward) - day_start(clocks_go_forward) == timedelta(hours=23)
+
+
+def test_the_launcher_warms_the_connection_that_pages_use(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from eurogrid_dashboard import serve, source
+
+    monkeypatch.setenv("DASHBOARD_LAKEHOUSE_FILE", str(lakehouse_file))
+
+    serve.warm()
+
+    assert source.connection() is source.connection()  # cached: pages find it open

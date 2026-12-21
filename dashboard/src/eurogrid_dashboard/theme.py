@@ -33,7 +33,31 @@ ZONES = (
 )
 SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 ZONE_COLORS = dict(zip(ZONES, SERIES, strict=False))
+# What people call the zones; the codes stay in tables and tooltips.
+ZONE_NAMES = {
+    "IT_NORTH": "North",
+    "IT_CENTRE_NORTH": "Centre-North",
+    "IT_CENTRE_SOUTH": "Centre-South",
+    "IT_SOUTH": "South",
+    "IT_CALABRIA": "Calabria",
+    "IT_SICILY": "Sicily",
+    "IT_SARDINIA": "Sardinia",
+}
 ITALY = "Italy"
+
+
+def zone_name(zone: str) -> str:
+    """`South` for IT_SOUTH; Italy stays Italy."""
+    return ZONE_NAMES.get(zone, zone)
+
+
+def zones_text(zones: tuple[str, ...]) -> str:
+    """`All zones`, or the zones' names."""
+    if set(zones) == set(ZONES):
+        return "All zones"
+    return ", ".join(zone_name(zone) for zone in zones) or "No zone"
+
+
 ITALY_COLOR = "#404040"
 
 
@@ -64,7 +88,19 @@ WIND, SOLAR = FUEL_COLORS["Wind"], FUEL_COLORS["Solar"]
 
 # States only, never series. Labels go with them, so color is never alone.
 GOOD, WARNING, SERIOUS, CRITICAL = "#0aac23", "#fbb315", "#f18a59", "#dc3c3d"
-CLOCK_STATUS = {"ok": GOOD, "offset": WARNING, "drifting": SERIOUS, "local_time": CRITICAL}
+# Clock verdicts are categories, not alarms: colour-blind-safe categorical slots, each with a label.
+CLOCK_STATUS = {
+    "ok": SERIES[0],
+    "offset": SERIES[1],
+    "drifting": "#8a4b14",
+    "local_time": "#8c8c8c",
+}
+CLOCK_LABELS = {
+    "ok": "OK",
+    "offset": "Fixed offset",
+    "drifting": "Drifting",
+    "local_time": "Local time, not UTC",
+}
 
 # One hue, light to dark, for magnitude.
 SEQUENTIAL = ("#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd", "#1757ac", "#0e3d7e")
@@ -146,8 +182,8 @@ def layout(figure: go.Figure, y_title: str | None, height: int = 360) -> go.Figu
 
 # Day-month dates, with hours only when the axis spans a few days. Thresholds in milliseconds.
 TIME_TICKS = [
-    {"dtickrange": [None, 86_400_000], "value": "%H:%M<br>%d %b"},
-    {"dtickrange": [86_400_000, 604_800_000], "value": "%a %d %b"},
+    {"dtickrange": [None, 86_399_999], "value": "%H:%M<br>%d %b"},
+    {"dtickrange": [86_399_999, 604_800_000], "value": "%a %d %b"},
     {"dtickrange": [604_800_000, "M1"], "value": "%d %b"},
     {"dtickrange": ["M1", None], "value": "%b %Y"},
 ]

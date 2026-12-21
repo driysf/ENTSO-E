@@ -44,4 +44,21 @@ def test_colors_are_fixed_and_distinct() -> None:
     assert len(set(theme.ZONE_COLORS.values())) == len(theme.ZONES)
     assert len({fuel.color for fuel in theme.FUELS}) == len(theme.FUELS)
     assert theme.FUEL_COLORS["Solar"] == theme.SOLAR and theme.FUEL_COLORS["Wind"] == theme.WIND
-    assert not set(theme.CLOCK_STATUS.values()) & set(theme.SERIES)
+    alarms = {theme.GOOD, theme.WARNING, theme.SERIOUS, theme.CRITICAL}
+    assert not set(theme.CLOCK_STATUS.values()) & alarms  # categories, not red and green
+    assert set(theme.CLOCK_LABELS) == set(theme.CLOCK_STATUS)
+
+
+def test_zones_have_human_names() -> None:
+    assert [theme.zone_name(zone) for zone in theme.ZONES] == [
+        "North",
+        "Centre-North",
+        "Centre-South",
+        "South",
+        "Calabria",
+        "Sicily",
+        "Sardinia",
+    ]
+    assert theme.zone_name(theme.ITALY) == "Italy"
+    assert theme.zones_text(theme.ZONES) == "All zones"
+    assert theme.zones_text(("IT_SOUTH", "IT_SICILY")) == "South, Sicily"

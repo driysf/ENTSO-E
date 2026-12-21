@@ -64,7 +64,8 @@ RUN python -c "$INSTALL_DUCKDB_EXTENSIONS"
 # Streamlit reads its settings from .streamlit in the working directory.
 WORKDIR /app/dashboard
 EXPOSE 8501
-CMD ["streamlit", "run", "src/eurogrid_dashboard/app.py"]
+# The launcher opens the catalog connection while Streamlit starts (serve.py).
+CMD ["python", "-m", "eurogrid_dashboard.serve"]
 
 FROM spark-base AS dagster
 ENV DAGSTER_HOME=/opt/dagster

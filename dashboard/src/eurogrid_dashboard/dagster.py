@@ -11,6 +11,7 @@ from typing import Any
 from eurogrid_dashboard.clock import ROME
 
 TIMEOUT_S = 3
+STREAM_JOB = "check_stream"  # its schedule runs while the stream should be running
 RUNS = """
 query Runs($after: Float!) {
   runsOrError(filter: {createdAfter: $after}, limit: 5000) {
@@ -25,8 +26,17 @@ CHECKS = """
     assetKey { path }
     assetChecksOrError {
       ... on AssetChecks {
-        checks { name executionForLatestMaterialization { status evaluation { success severity } } }
+        checks {
+          name
+          jobNames
+          executionForLatestMaterialization { status evaluation { success severity } }
+        }
       }
+    }
+  }
+  repositoriesOrError {
+    ... on RepositoryConnection {
+      nodes { schedules { pipelineName scheduleState { status } } }
     }
   }
 }
@@ -69,11 +79,18 @@ class FailingCheck:
 class Health:
     """What the Overview's health card shows."""
 
-    failing: list[FailingCheck]
+    failing: list[FailingCheck]  # failed, and still scheduled
+    paused: list[FailingCheck]  # failed when last run, but only stopped schedules run them now
     failed_last_24h: int
     failed_24h_before: int
     runs_last_24h: int
     failed_per_day: dict[date, int] = field(default_factory=dict)  # Rome days
+    stopped: frozenset[str] = frozenset()  # jobs whose schedules are all stopped
+
+    @property
+    def stream_stopped(self) -> bool:
+        """Whether `make stream-down` stopped the stream's checks: no meter data is expected."""
+        return STREAM_JOB in self.stopped
 
 
 def health(now: datetime, send: Post = post, days: int = 14) -> Health:
@@ -82,25 +99,48 @@ def health(now: datetime, send: Post = post, days: int = 14) -> Health:
     runs = send(RUNS, {"after": after})["runsOrError"]
     if "results" not in runs:
         raise RuntimeError(runs.get("message", "Dagster could not list the runs"))
-    checks = send(CHECKS, {})["assetNodes"]
-    return summarise(runs["results"], checks, now, days)
+    answer = send(CHECKS, {})
+    repositories = (answer.get("repositoriesOrError") or {}).get("nodes", [])
+    schedules = [schedule for node in repositories for schedule in node.get("schedules", [])]
+    return summarise(runs["results"], answer["assetNodes"], now, days, schedules)
+
+
+def stopped_jobs(schedules: list[dict[str, Any]]) -> set[str]:
+    """Jobs that have schedules, all of them stopped: `make stream-down` leaves the stream's so."""
+    states: dict[str, set[str]] = {}
+    for schedule in schedules:
+        status = (schedule.get("scheduleState") or {}).get("status", "")
+        states.setdefault(schedule["pipelineName"], set()).add(status)
+    return {job for job, seen in states.items() if seen == {"STOPPED"}}
+
+
+def _paused(job_names: list[str], stopped: set[str]) -> bool:
+    """Whether only stopped schedules run this check (Dagster's own __ASSET_JOB aside)."""
+    jobs = [job for job in job_names if not job.startswith("__")]
+    return bool(jobs) and all(job in stopped for job in jobs)
 
 
 def summarise(
-    runs: list[dict[str, Any]], nodes: list[dict[str, Any]], now: datetime, days: int = 14
+    runs: list[dict[str, Any]],
+    nodes: list[dict[str, Any]],
+    now: datetime,
+    days: int = 14,
+    schedules: list[dict[str, Any]] | None = None,
 ) -> Health:
     """Count failed checks and runs. Separate from `health`, so that tests need no server."""
-    failing = []
+    stopped = stopped_jobs(schedules or [])
+    failing: list[FailingCheck] = []
+    paused: list[FailingCheck] = []
     for node in nodes:
         for check in (node.get("assetChecksOrError") or {}).get("checks", []):
             execution = check.get("executionForLatestMaterialization") or {}
             evaluation = execution.get("evaluation") or {}
             if execution.get("status") == "FAILED" or evaluation.get("success") is False:
                 severity = evaluation.get("severity") or "ERROR"
-                failing.append(
-                    FailingCheck("/".join(node["assetKey"]["path"]), check["name"], severity)
-                )
-    failing.sort(key=lambda item: (item.severity != "ERROR", item.asset, item.check))
+                found = FailingCheck("/".join(node["assetKey"]["path"]), check["name"], severity)
+                (paused if _paused(check.get("jobNames", []), stopped) else failing).append(found)
+    for checks in (failing, paused):
+        checks.sort(key=lambda item: (item.severity != "ERROR", item.asset, item.check))
 
     day_ago, two_days_ago = now - timedelta(days=1), now - timedelta(days=2)
     per_day = {(now - timedelta(days=offset)).astimezone(ROME).date(): 0 for offset in range(days)}
@@ -117,4 +157,6 @@ def summarise(
             day = created.astimezone(ROME).date()
             if day in per_day:
                 per_day[day] += 1
-    return Health(failing, last, before, total, dict(sorted(per_day.items())))
+    return Health(
+        failing, paused, last, before, total, dict(sorted(per_day.items())), frozenset(stopped)
+    )

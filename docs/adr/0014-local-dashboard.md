@@ -40,18 +40,30 @@ Clock statuses are per UTC day, as `meter_clock_daily` has them.
 `theme.py` holds every color and format. Each zone has a fixed slot of a validated categorical palette, north to
 south, so that a zone keeps its color whatever is selected. Each fuel has its own color, stacked in an order chosen
 with the palette validator so that neighbours in the stack stay apart with colour-blindness. Status colors are only
-for states. The palette was validated on white, so the dashboard uses the light theme only. Colour is never the only
+for alarms; clock verdicts are categories (blue, orange, brown, grey, each labelled), not red and green. The palette was validated on white, so the dashboard uses the light theme only. Colour is never the only
 cue: legends, tooltips that name the series, and a table of the numbers under every chart. No chart has two y-axes;
 two measures get two panels on one time axis.
 
 ### Estimates that say so
 Italy's price is the zones' price weighted by their actual load. Load is known only the day after, so for today and
-tomorrow the weights are each zone's load at the same hour a week earlier, and the Overview card says so. Pipeline
-health comes from Dagster's GraphQL API: failing asset checks and failed runs.
+tomorrow the weights are each zone's load at the same hour a week earlier, and the Overview card says so.
+
+### Healthy when stopped on purpose
+Pipeline health comes from Dagster's GraphQL API: failing asset checks and failed runs. A check's last result stays
+"failed" after its schedule stops, so a stack whose stream was stopped with `make stream-down` would look broken
+forever. The dashboard counts a failed check as paused, not failing, when every job that runs it has only stopped
+schedules: `make stream-down` stops the stream checks' and meter models' schedules, so their checks are paused, and
+the late meter data is expected rather than a warning.
+
+### Only charts the data supports
+Below a minimum, a chart says how much data is missing instead of drawing a misleading line: the meters' daily
+profile needs 24 h of readings, daily charts a full day.
 
 ### Its own container
-`make dashboard` starts it on `127.0.0.1:8501`, with no authentication. The image is a small stage on the shared
-Python base, without Java.
+`make dashboard` starts it on `127.0.0.1:8501`, with no authentication, and without Streamlit's Deploy button. The
+image is a small stage on the shared Python base, without Java. Its launcher (`serve.py`) opens the catalog
+connection, imports the heavy modules and caches the Overview's queries while the server starts, so the first visitor
+does not wait for them.
 
 ## Measured
 On the real lakehouse, in the container, with `streamlit.testing` (times include its overhead):
@@ -63,8 +75,11 @@ On the real lakehouse, in the container, with `streamlit.testing` (times include
 | Renewables vs weather | 0.69 s | 0.57 s |
 | Meter fleet | 1.20 s | 0.85 s |
 
-The first page after the container starts also attaches the Iceberg catalog: 2.2 to 3.0 s. The container uses about
-70 MiB idle and peaked at 368 MiB while every page was screenshot at two sizes; it is capped at 768 MB, DuckDB's
+In a headless browser on the Compose network, after a restart: the first visit shows the Overview's cards after
+0.5 s and has drawn its charts after 1.8 s (2.2 to 3.0 s before the launcher warmed the caches); a later visit
+draws them after 1.6 s, most of it Plotly drawing in the browser. Moving between pages takes 0.2 to 1.0 s. The
+container uses about 330 MiB once the launcher has warmed it (70 MiB before)
+and peaked at 378 MiB while every page was screenshot at two sizes; it is capped at 768 MB, DuckDB's
 512 MB and Streamlit.
 
 ## Consequences

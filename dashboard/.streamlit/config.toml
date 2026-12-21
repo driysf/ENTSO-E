@@ -11,3 +11,7 @@ base = "light"
 primaryColor = "#257de0"
 textColor = "#191919"
 font = "sans serif"
+
+[client]
+# No Deploy button or developer menu: this is a dashboard, not a development server.
+toolbarMode = "viewer"

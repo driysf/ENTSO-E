@@ -25,16 +25,18 @@ These facts shape the pages, so they come first.
 ## Global rules
 
 ### Filters
-In the sidebar, on every page, kept across pages in the session:
+In the sidebar, kept across pages in the session:
 - **Period:** last 7 days (default), last 30 days, or custom. Presets end tomorrow (Rome), so they include tomorrow's
   prices; sources that end earlier simply end earlier.
-- **Zones:** the seven Italian zones, all by default.
+- **Zones:** an "All zones" toggle, on by default; off, a compact selector of zones.
 
-Overview ignores both, and says so: it is always Italy, around today. A page whose chart needs one zone (a heatmap,
-a weather curve) has its own zone selector, offering the zones of the sidebar.
+The Overview hides the filters: it is always Italy, around today. A page whose chart needs one zone (a heatmap, a
+weather curve) has its own, narrow zone selector, offering the zones of the sidebar.
 
 ### Design system
 One theme module, used by every chart:
+- **Zones** are named as people say them (North, Centre-North, Centre-South, South, Calabria, Sicily, Sardinia); the
+  IT_* codes appear only in tables and tooltips.
 - **Zones**, north to south, each a fixed slot of the validated categorical palette: IT_NORTH blue, IT_CENTRE_NORTH
   orange, IT_CENTRE_SOUTH aqua, IT_SOUTH yellow, IT_CALABRIA magenta, IT_SICILY green, IT_SARDINIA violet. Italy as a
   whole is dark grey. A zone keeps its color whatever is selected.
@@ -42,7 +44,9 @@ One theme module, used by every chart:
   bioenergy and waste green, hydro blue, wind teal, solar amber. The order was chosen with the palette validator so
   that every pair of neighbours in the stack is told apart with colour-blindness. The twelve fuel groups of
   `reference/production_types.csv` fold into these eight.
-- **Status** colors (ok, warning, serious, critical) only for states, never for series.
+- **Status** colors (ok, warning, serious, critical) only for alarms, never for series. Clock verdicts are
+  categories, not alarms: OK blue, fixed offset orange, drifting brown, local time grey, each labelled.
+- **Now:** a dotted "now" line on every time chart that reaches into tomorrow.
 - **Magnitude** (the price heatmap): one blue ramp, light to dark.
 - **Forecasts:** the same hue as the observation, dashed and lighter.
 - Color is never alone: legends, tooltips that name the series, and a table under every chart. The light theme only:
@@ -60,7 +64,8 @@ Layout: wide mode; KPI cards first, then the main chart, then details; at most t
 ### Cards
 A KPI card shows its value, the change against the previous period (an arrow and the signed change, in words, so not
 color alone), and a sparkline of the last 14 days. Each card names its period, for example "20 Dec (latest complete
-day)".
+day)". Cards of a row have one height. A card leaves out the change when there is nothing to compare with, and the
+sparkline when it has fewer than 5 points; with no value, it says why and what to do instead of showing a dash.
 
 ### States
 - A spinner while queries run.
@@ -154,8 +159,10 @@ and solar share of generation, and the last observed weather hour with how far b
    and its spread; the median makes the curve readable.
 3. *Output and weather over time* (full width), wind or solar: two panels sharing the time axis, output (MW) above,
    the weather variable below. Observed weather solid; for the hours after ERA5 ends, the forecast issued the day
-   before, dashed, in a shaded span labelled "ERA5 observations arrive ~6 days late". Forecast hours are not in the
-   scatters.
+   before, dashed. When ERA5 ends inside the period, a "Last ERA5 observation" line marks it and the forecast hours
+   are shaded; when it ends before the period, the caption says all of it is forecast. Forecast hours are not in the
+   scatters, which take the last 30 days observed when the period has none. The zone defaults to South, windier than
+   the North.
 
 **Conclusion:** the wind speeds and radiation at which output saturates, how tight the relation is, and whether recent
 output fits the forecast weather.
@@ -174,13 +181,20 @@ far (MWh), export share (export over import), share of readings with a corrected
 1. *Average daily profile of net load* (main, left): the mean net import per hour of the day (Rome), in kW across
    the fleet, with the band of the 10th to 90th percentile over the days. A line over the hour of day, because the
    question is the daily shape, not the dates.
-2. *Clock status per day* (right): stacked bars of devices per status, in status colors. A stack, because the parts
-   add up to the devices reporting.
+2. *Clock status per day* (right): stacked bars of devices per verdict and full UTC day, in the clock colors. A
+   stack, because the parts add up to the devices reporting.
 3. *Import and export* (full width): import above zero and export below, per quarter-hour (resampled for long
    periods), as mean power in kW, so that steps of any length compare. Mirrored areas, because the two flows have one
    unit and opposite directions.
 4. *Data quality* (left: shares, right: counts): per day, the share of readings that came from quarantine, the share
    of events rejected by the contract, and the share corrected for clocks, as lines; counter resets as bars. Shares
    and counts have different units, so two charts.
+
+**Minimum data:** below it, a chart says what is missing ("Not enough data yet: 4 h of the 24 h needed") instead of
+drawing a misleading line: the daily profile needs 24 h of readings, clock status and the daily charts a full day,
+import and export an hour.
+
+**Stopped on purpose:** after `make stream-down` the page says the stream is stopped and its checks paused, rather than
+warning that meter data is late; the Overview counts it as on time.
 
 **Conclusion:** whether the fleet and its pipeline are healthy, and the shape of household demand and solar export.

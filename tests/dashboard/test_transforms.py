@@ -5,6 +5,7 @@ from datetime import date
 import pandas as pd
 from eurogrid_dashboard.transforms import (
     change,
+    coverage,
     daily,
     daily_prices,
     day_range,
@@ -100,3 +101,27 @@ def test_an_empty_frame_splits_into_two_empty_ones() -> None:
     empty = pd.DataFrame({"day": pd.Series(dtype="datetime64[us]")})
 
     assert [len(part) for part in split(empty, "day", TODAY)] == [0, 0]
+
+
+def test_coverage_counts_hours_and_full_utc_and_rome_days() -> None:
+    # 26 Mar 23:00 UTC to 29 Mar 22:00 UTC: Rome's 27, 28 and 29 March (23 h: clocks go forward).
+    quarters = pd.Series(
+        pd.date_range("2026-03-26 23:00", "2026-03-29 21:45", freq="15min", tz="UTC")
+    )
+
+    covered = coverage(quarters)
+
+    assert covered.hours == 71
+    assert covered.full_utc_days == {date(2026, 3, 27), date(2026, 3, 28)}
+    assert covered.full_rome_days == {date(2026, 3, 27), date(2026, 3, 28), date(2026, 3, 29)}
+    assert covered.best_utc_day_hours == 24
+
+
+def test_too_little_data_says_how_much_is_missing() -> None:
+    quarters = pd.Series(pd.date_range("2026-03-30 08:00", periods=16, freq="15min", tz="UTC"))
+
+    covered = coverage(quarters)
+
+    assert covered.full_utc_days == frozenset()
+    assert covered.needs(covered.hours, 24) == "Not enough data yet: 4 h of the 24 h needed."
+    assert coverage(pd.Series([], dtype="datetime64[ns, UTC]")).hours == 0

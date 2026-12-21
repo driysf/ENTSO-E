@@ -6,6 +6,7 @@ grid come from the theme; no figure sets its own.
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 
 import numpy as np
 import pandas as pd
@@ -182,11 +183,43 @@ class Panel:
 
 @dataclass(frozen=True)
 class Span:
-    """A shaded stretch of time with a label, for example the hours after ERA5 ends."""
+    """A shaded stretch of time, for example the hours after ERA5 ends."""
 
     start: object
     end: object
-    label: str
+    label: str = ""
+
+
+def mark(figure: go.Figure, moment: object, label: str, dash: str = "dot") -> go.Figure:
+    """A labelled vertical line through every panel, for example "now". `moment` is Rome time."""
+    figure.add_shape(
+        type="line",
+        x0=moment,
+        x1=moment,
+        xref="x",
+        y0=0,
+        y1=1,
+        yref="paper",
+        line={"color": theme.TEXT, "width": 1, "dash": dash},
+        layer="above",
+    )
+    figure.add_annotation(
+        x=moment,
+        y=1,
+        xref="x",
+        yref="paper",
+        text=label,
+        showarrow=False,
+        xanchor="left",
+        yanchor="bottom",
+        font={"color": theme.TEXT, "size": 12},
+    )
+    return figure
+
+
+def now_line(figure: go.Figure, now: datetime) -> go.Figure:
+    """ "now" on a time axis in Rome time, for charts that reach into tomorrow."""
+    return mark(figure, pd.Timestamp(now).tz_convert("Europe/Rome").tz_localize(None), "now")
 
 
 @dataclass(frozen=True)
@@ -223,7 +256,7 @@ def aligned(frame: pd.DataFrame, spec: Aligned) -> go.Figure:
                     "annotation_position": "top left",
                     "annotation_font": {"color": theme.MUTED, "size": 12},
                 }
-                if row == 1
+                if row == 1 and span.label
                 else {}
             )
             figure.add_vrect(
@@ -304,8 +337,15 @@ def stacked_area(frame: pd.DataFrame, value: str, unit: str) -> go.Figure:
         height=420,
         legend={"traceorder": "reversed", "y": -0.18, "yanchor": "top", "x": 0, "xanchor": "left"},
     )
-    theme.time_axis(figure)
-    figure.update_xaxes(tickangle=0, nticks=5)
+    times = pd.to_datetime(wide["ts_local"])
+    span = times.max() - times.min() if len(times) else pd.Timedelta(0)
+    if span < pd.Timedelta(days=1.5):  # one day: its title gives the date, the axis the hours
+        figure.update_xaxes(tickformat="%H:%M", dtick=3 * 3_600_000)
+    else:
+        theme.time_axis(figure)
+        if span <= pd.Timedelta(days=10):
+            figure.update_xaxes(dtick=86_400_000)
+    figure.update_xaxes(tickangle=0)
     return figure
 
 
@@ -392,13 +432,14 @@ def dumbbell(
     """Two values per zone, joined: for example today's and tomorrow's price."""
     zones = [zone for zone in theme.ZONES if zone in set(frame["zone"])][::-1]
     rows = frame.set_index("zone").reindex(zones)
+    names_y = [theme.zone_name(zone) for zone in zones]
     figure = go.Figure()
     for zone in zones:
         a, b = rows.loc[zone, first], rows.loc[zone, second]
         figure.add_trace(
             go.Scatter(
                 x=[a, b],
-                y=[zone, zone],
+                y=[theme.zone_name(zone)] * 2,
                 mode="lines",
                 line={"color": theme.BORDER, "width": 3},
                 hoverinfo="skip",
@@ -412,7 +453,8 @@ def dumbbell(
         figure.add_trace(
             go.Scatter(
                 x=rows[column],
-                y=zones,
+                y=names_y,
+                customdata=np.array(zones).reshape(-1, 1),
                 mode="markers",
                 name=name,
                 marker={
@@ -421,7 +463,8 @@ def dumbbell(
                     "symbol": symbol,
                     "line": {"width": 2, "color": color},
                 },
-                hovertemplate=f"<b>%{{y}}</b><br>{name}: %{{x:,.1f}} {unit}<extra></extra>",
+                hovertemplate=f"<b>%{{y}}</b> (%{{customdata[0]}})<br>{name}: %{{x:,.1f}} {unit}"
+                "<extra></extra>",
             )
         )
     theme.layout(figure, None, height=340)
@@ -431,21 +474,21 @@ def dumbbell(
 
 
 def status_bars(frame: pd.DataFrame) -> go.Figure:
-    """Devices per clock status and UTC day, stacked, in status colors."""
+    """Devices per clock verdict and UTC day, stacked, each verdict with its label and color."""
     figure = go.Figure()
     for status, color in theme.CLOCK_STATUS.items():
         rows = frame[frame["clock_status"] == status]
+        label = theme.CLOCK_LABELS[status]
         figure.add_bar(
             x=rows["day"],
             y=rows["devices"],
-            name=status,
-            marker={"color": color, "line": {"color": theme.SURFACE, "width": 1}},
-            hovertemplate=f"<b>{status}</b><br>{DAY} (UTC day)<br>%{{y:,}} devices<extra></extra>",
+            name=label,
+            marker={"color": color, "line": {"color": theme.SURFACE, "width": 2}},
+            hovertemplate=f"<b>{label}</b><br>{DAY} (UTC day)<br>%{{y:,}} devices<extra></extra>",
         )
     theme.layout(figure, "Devices")
-    figure.update_layout(barmode="stack", bargap=0.25)
-    figure.update_xaxes(tickformat="%d %b", dtick=86_400_000)
-    return figure
+    figure.update_layout(barmode="stack", bargap=0.35)
+    return _day_axis(figure)
 
 
 def mirrored(frame: pd.DataFrame, up: Line, down: Line, y_title: str) -> go.Figure:

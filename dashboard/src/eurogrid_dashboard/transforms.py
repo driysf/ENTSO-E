@@ -7,6 +7,8 @@ from typing import Any
 
 import pandas as pd
 
+from eurogrid_dashboard.clock import ROME, day_end, day_start
+
 
 def as_date(value: Any) -> date:
     """A day from DuckDB, which returns dates as midnight timestamps."""
@@ -120,4 +122,44 @@ def so_far(quarters: pd.DataFrame, today: date, column: str) -> SoFar:
         float(now_rows[column].sum()),
         float(yesterday[column].sum()) if not yesterday.empty else None,
         (last + pd.Timedelta(minutes=15)).to_pydatetime(),
+    )
+
+
+QUARTERS_PER_HOUR = 4
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """How much meter data a period has: in hours, and which days are complete."""
+
+    hours: float
+    full_utc_days: frozenset[date]
+    full_rome_days: frozenset[date]
+    best_utc_day_hours: float  # the most hours any UTC day has, to say how far the first one is
+
+    def needs(self, hours: float, needed: float, unit: str = "h") -> str:
+        """`Not enough data yet: 4 h of the 24 h needed.`"""
+        shown = f"{hours * 60:.0f} min" if unit == "min" else f"{hours:,.0f} h"
+        target = f"{needed * 60:.0f} min" if unit == "min" else f"{needed:,.0f} h"
+        return f"Not enough data yet: {shown} of the {target} needed."
+
+
+def coverage(quarters: pd.Series) -> Coverage:
+    """From the distinct UTC quarter-hours with data. A UTC day is full with 96 of them; a Rome
+    day with 4 per hour it has (92 or 100 on the days the clocks change)."""
+    times = pd.to_datetime(quarters, utc=True)
+    if times.empty:
+        return Coverage(0.0, frozenset(), frozenset(), 0.0)
+    utc_counts = times.dt.date.value_counts()
+    rome_counts = times.dt.tz_convert(ROME).dt.date.value_counts()
+    full_rome = frozenset(
+        day
+        for day, count in rome_counts.items()
+        if count == (day_end(day) - day_start(day)) / timedelta(hours=1) * QUARTERS_PER_HOUR
+    )
+    return Coverage(
+        len(times) / QUARTERS_PER_HOUR,
+        frozenset(day for day, count in utc_counts.items() if count == 24 * QUARTERS_PER_HOUR),
+        full_rome,
+        float(utc_counts.max()) / QUARTERS_PER_HOUR,
     )

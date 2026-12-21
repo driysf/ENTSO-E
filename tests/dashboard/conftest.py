@@ -152,8 +152,11 @@ from generate_series(date '2026-03-27', date '2026-03-30', interval 1 day) as da
 """
 
 
-def make_lakehouse(path: Path, meters: bool = True, tomorrow: bool = True) -> Path:
-    """The lakehouse; without the meter tables, or without tomorrow's prices, if asked."""
+def make_lakehouse(
+    path: Path, meters: bool = True, tomorrow: bool = True, meter_hours: int | None = None
+) -> Path:
+    """The lakehouse; without the meter tables or tomorrow's prices, or with only the meters'
+    last `meter_hours` hours, if asked."""
     with duckdb.connect(config={"TimeZone": "UTC"}) as connection:
         connection.execute(f"attach '{path}' as lakehouse")
         connection.execute(GOLD)
@@ -163,6 +166,15 @@ def make_lakehouse(path: Path, meters: bool = True, tomorrow: bool = True) -> Pa
             )
         if meters:
             connection.execute(METERS)
+        if meter_hours is not None:
+            connection.execute(
+                "delete from lakehouse.silver.meter_energy_15min where ts_utc < "
+                "timestamptz '2026-03-30 12:00:00+00' - to_hours(?)",
+                [meter_hours],
+            )
+            connection.execute(
+                "delete from lakehouse.silver.meter_clock_daily where day < date '2026-03-30'"
+            )
     return path
 
 

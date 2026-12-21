@@ -201,11 +201,12 @@ make dashboard-screenshots  # screenshot every page at 1440x900 and 1920x1080 in
 - **Meter fleet:** devices reporting, net import, export share and clock corrections; the daily profile of net
   import, import and export, clock verdicts and data quality per day.
 
-The sidebar's period and zones apply to every page but the Overview. Times are Rome time, with UTC in the tooltips;
-each page says how far its data goes, and warns when a source is later than its schedule. Every chart has a caption
-on how to read it and a table of its numbers. Every page loads in about a second, results are cached for five
-minutes, and the container stays under 0.4 GB. It is local only: it has no authentication, and ENTSO-E data must not
-be republished ([ADR 0014](docs/adr/0014-local-dashboard.md),
+The sidebar's period and zones apply to every page but the Overview, which hides them. After `make stream-down`, the
+stream's checks are paused rather than failing, so a stack stopped on purpose shows healthy. Times are Rome time, with
+UTC in the tooltips; each page says how far its data goes, and warns when a source is later than its schedule. Every
+chart has a caption on how to read it and a table of its numbers. Every page draws in under 2 s, even the first after
+a restart; results are cached for five minutes, and the container stays under 0.4 GB. It is local only: it has no
+authentication, and ENTSO-E data must not be republished ([ADR 0014](docs/adr/0014-local-dashboard.md),
 [spec](docs/dashboard-spec.md)).
 
 ## Documentation

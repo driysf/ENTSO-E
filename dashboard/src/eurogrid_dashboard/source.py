@@ -16,15 +16,16 @@ CACHE_S = 300
 HEALTH_CACHE_S = 60
 
 
-@st.cache_resource
-def _connection() -> duckdb.DuckDBPyConnection:
+@st.cache_resource(show_spinner=False)
+def connection() -> duckdb.DuckDBPyConnection:
+    """The process's connection; `serve.py` opens it before the first visitor."""
     return connect()
 
 
 @st.cache_data(ttl=CACHE_S, show_spinner=False)
 def read(sql: str, params: tuple[Any, ...]) -> pd.DataFrame:
     """Run a query from `queries`, or take its result of the last five minutes."""
-    return query(_connection(), sql, *params)
+    return query(connection(), sql, *params)
 
 
 def read_or_none(built: queries.Query) -> pd.DataFrame | None:
