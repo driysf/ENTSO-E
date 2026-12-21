@@ -111,7 +111,7 @@ Keep the Makefile up to date whenever a new routine command is introduced.
 - [x] dbt tests + README with an architecture diagram
 **Done when:** `make up` then a backfill of 30 days produces queryable gold tables, and the tests pass.
 
-### Phase 2: streaming
+### Phase 2: streaming (done)
 - [x] Meter/inverter simulator (configurable number of devices and event rate, realistic PV curve,
       late and out-of-order events, occasional bad records)
 - [x] Kafka in compose; Spark Structured Streaming job to Iceberg with watermarking + dead-letter topic
