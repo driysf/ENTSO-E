@@ -6,7 +6,7 @@ An open-source data platform for European electricity-market data, starting with
 
 **Status:** Phase 1 done, Phase 2 in progress. ENTSO-E prices, load and generation and Open-Meteo weather flow from
 the APIs through bronze and silver to hourly gold tables per zone and for Italy, since 2025-01-01. Readings of
-simulated smart meters flow through Kafka and Spark into bronze.
+simulated smart meters flow through Kafka and Spark into bronze, and from there into silver.
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
     meteo[Open-Meteo API] --> dagster
     dagster --> bronze[(Iceberg bronze)]
     sim[meter simulator] --> kafka[Kafka] --> spark[Spark Structured Streaming] --> bronze
-    bronze --> dbt[dbt + DuckDB] --> silver[(silver: 15 min, hourly weather)] --> gold[(gold: hourly per zone and Italy)]
+    bronze --> dbt[dbt + DuckDB] --> silver[(silver: 15 min, hourly weather, meter readings)] --> gold[(gold: hourly per zone and Italy)]
 ```
 
 Iceberg tables live in SeaweedFS (S3) behind the Lakekeeper catalog; [architecture](docs/architecture.md) has the
@@ -28,12 +28,14 @@ You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
 |---|---|---|
 | Memory for Docker | 4 GB | 8 GB, 11 GB to replay while streaming |
 | CPU cores | 2 | 4 |
-| Free disk | 10 GB | 15 GB |
+| Free disk | 10 GB | 15 GB, 45 GB after a month |
 
 Measured: the batch stack uses about 1.4 GB, and Spark adds 1.5 GB for a minute while Dagster compacts tables. With
 streaming, the other containers peak at 4.75 GB during compaction and the Spark job at about 2.8 GB in the worst case
 (it is capped at 3.5 GB): about 7.6 GB together. A replay adds up to 2.8 GB more ([ADR 0010](docs/adr/0010-spark-streaming.md)).
-The images take about 6 GB; Kafka keeps up to 2 GB.
+The images take about 6 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
+and silver, plus up to 10 GB of files that the meter models replaced and that go the next night
+([ADR 0013](docs/adr/0013-silver-meter-readings.md)).
 
 On Windows, Docker Desktop's WSL2 backend gets half of the computer's memory by default. To change it, set `memory=11GB`
 under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` and restart Docker Desktop.
@@ -115,9 +117,9 @@ make dbt-build ARGS="--vars 'full_rebuild: true'"  # everything
 
 ## Stream meter readings
 ```bash
-make stream        # start Kafka, 1,000 simulated smart meters and PV inverters, the Spark job, and its checks
+make stream        # start Kafka, 1,000 simulated smart meters and PV inverters, the Spark job, its checks and silver
 make stream-smoke  # write to and read from Kafka
-make stream-down   # stop them and their checks again, the rest keeps running
+make stream-down   # stop them, their checks and silver again, the rest keeps running
 ```
 
 The panels follow the weather forecast of their zone, so load weather first. Events go to the topic `meter-readings`
@@ -131,6 +133,11 @@ A Spark job writes them to Iceberg every minute:
 | `meter_readings` | Valid readings, each once |
 | `meter_readings_quarantine` | Valid, but the event time is more than 5 minutes ahead of the arrival or 2 hours behind it |
 | `meter_readings_rejected` | Events that break the contract, with the reason. Also sent to the topic `meter-readings-dlq` |
+
+Every 6 hours, dbt builds silver from them: each event once with its clock corrected and the energy since the
+device's previous reading (`silver.meter_readings`), each device's clock per day (`silver.meter_clock_daily`), and
+import, export, net and generation per zone, device type and quarter-hour (`silver.meter_energy_15min`). Events are
+kept for 30 days, the quarter-hours and clock days for good ([ADR 0013](docs/adr/0013-silver-meter-readings.md)).
 
 To watch the events:
 
@@ -161,7 +168,8 @@ Settings are in `.env`.
   [Kafka and JSON events](docs/adr/0008-kafka-and-json-events.md),
   [meter simulator](docs/adr/0009-meter-simulator.md), [Spark streaming](docs/adr/0010-spark-streaming.md),
   [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md),
-  [quality checks and alerting](docs/adr/0012-quality-and-alerting.md)
+  [quality checks and alerting](docs/adr/0012-quality-and-alerting.md),
+  [silver meter readings](docs/adr/0013-silver-meter-readings.md)
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,

@@ -50,6 +50,9 @@ price limits, known source gaps) are CSV files in `transform/reference`.
 | `weather_forecast_hourly` | Zone, hour and lead time |
 | `day_ahead_prices_15min`, `actual_load_15min` | Zone and quarter-hour |
 | `generation_15min` | Zone, production type and quarter-hour |
+| `meter_readings` | Meter or inverter event, with its corrected time and energy (kept 30 days) |
+| `meter_clock_daily` | Device and day: how far its clock was off |
+| `meter_energy_15min` | Zone, device type and quarter-hour: import, export, net and generation |
 
 | Gold table | One row per |
 |---|---|
@@ -58,7 +61,8 @@ price limits, known source gaps) are CSV files in `transform/reference`.
 | `national_hourly` | Hour, for Italy, with a load-weighted price proxy |
 | `price_vs_renewable_share` | Zone or Italy, month and tenth of the renewable share |
 
-Details: [silver weather](adr/0007-silver-weather.md), [ENTSO-E silver and gold](adr/0011-entsoe-silver-gold.md).
+Details: [silver weather](adr/0007-silver-weather.md), [ENTSO-E silver and gold](adr/0011-entsoe-silver-gold.md),
+[silver meter readings](adr/0013-silver-meter-readings.md).
 
 ## Streaming
 ```mermaid
@@ -71,16 +75,22 @@ flowchart LR
     spark -- "impossible or old time" --> quarantine[(bronze.meter_readings_quarantine)]
     spark -- "breaks the contract" --> rejected[(bronze.meter_readings_rejected)]
     spark -- "breaks the contract" --> dlq[Kafka: meter-readings-dlq]
+    readings --> dbt[dbt, every 6 hours]
+    quarantine --> dbt
+    devices --> dbt
+    dbt --> meter[(silver.meter_*)]
 ```
 
 The simulator produces readings of smart meters and PV inverters, including late, duplicated and broken ones. The
-format is a [JSON Schema file](../quality/contracts/meter-reading.v1.schema.json).
+format is a [JSON Schema file](../quality/contracts/meter-reading.v1.schema.json). The stream writes bronze outside
+Dagster, so a schedule builds the meter models from it, every 6 hours, while the stream runs.
 
 Details: [Kafka and JSON events](adr/0008-kafka-and-json-events.md), [meter simulator](adr/0009-meter-simulator.md), [Spark streaming](adr/0010-spark-streaming.md).
 
 ## Maintenance
-Two Dagster jobs keep the Iceberg tables fast: hourly compaction of the streaming tables, and daily compaction, manifest
-merging and snapshot expiry for all tables. Each starts Spark for the length of its run.
+Dagster jobs keep the Iceberg tables fast: hourly compaction of the streaming tables, compaction of
+`silver.meter_readings` after each meter build, and daily compaction, manifest merging and snapshot expiry for all
+tables, after deleting meter events older than 30 days. Each starts Spark for the length of its run.
 Details: [Spark streaming](adr/0010-spark-streaming.md#maintenance).
 
 ## Services
