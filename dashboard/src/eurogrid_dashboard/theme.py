@@ -105,7 +105,9 @@ def share(fraction: float | None) -> str:
 
 def points(change: float | None) -> str:
     """A change of a share, in percentage points: `+2.1 pp`."""
-    return NONE if change is None or math.isnan(change) else f"{100 * change:+,.1f} pp"
+    if change is None or math.isnan(change):
+        return NONE
+    return ("+" if change >= 0 else "\u2212") + f"{abs(100 * change):,.1f} pp"
 
 
 def count(value: float | None) -> str:
@@ -144,7 +146,7 @@ def layout(figure: go.Figure, y_title: str | None, height: int = 360) -> go.Figu
 
 # Day-month dates, with hours only when the axis spans a few days. Thresholds in milliseconds.
 TIME_TICKS = [
-    {"dtickrange": [None, 86_400_000], "value": "%H:%M<br>%a %d %b"},
+    {"dtickrange": [None, 86_400_000], "value": "%H:%M<br>%d %b"},
     {"dtickrange": [86_400_000, 604_800_000], "value": "%a %d %b"},
     {"dtickrange": [604_800_000, "M1"], "value": "%d %b"},
     {"dtickrange": ["M1", None], "value": "%b %Y"},

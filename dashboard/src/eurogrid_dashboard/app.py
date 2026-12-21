@@ -6,12 +6,14 @@ import streamlit as st
 
 from eurogrid_dashboard import clock, filters
 
-PAGES = Path(__file__).parent / "pages"
+# Not `pages/`: Streamlit would also build its own navigation from a folder with that name.
+PAGES = Path(__file__).parent / "views"
 
 st.set_page_config(page_title="eurogrid", page_icon="⚡", layout="wide")
 navigation = st.navigation(
     [
-        st.Page(PAGES / "overview.py", title="Overview", icon="🏠", default=True),
+        st.Page(PAGES / "overview.py", title="Overview", icon=":material/dashboard:", default=True),
+        st.Page(PAGES / "market.py", title="Market", icon=":material/euro:"),
     ]
 )
 filters.sidebar(clock.today())

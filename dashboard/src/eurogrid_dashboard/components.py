@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from eurogrid_dashboard import theme
+from eurogrid_dashboard.clock import rome
 from eurogrid_dashboard.freshness import Source
 
 CHART_CONFIG = {
@@ -161,6 +162,17 @@ def banners(sources: Sequence[Source], now: datetime, names: Sequence[str]) -> N
     for source in sources:
         if source.name in names and source.late:
             st.warning(source.describe(now), icon=":material/schedule:")
+
+
+def data_up_to(sources: Sequence[Source], names: Sequence[str]) -> None:
+    """How far the page's sources reach, in Rome time with UTC."""
+    parts = [
+        f"{source.name} {rome(source.reaches) if source.reaches else 'none yet'}"
+        for source in sources
+        if source.name in names
+    ]
+    if parts:
+        st.caption("Data up to: " + "; ".join(parts) + ".")
 
 
 def empty(message: str) -> None:

@@ -46,7 +46,7 @@ with values as (
     select *,
         ts_utc < '2026-03-29 22:00:00+00' as measured,
         ts_utc < '2026-03-24 23:00:00+00' as observed,
-        60 + 30 * sin(pi() * local_hour / 12) + 3 * zone_number
+        60 + 30 * sin(pi() * local_hour / 12) + 0.5 * zone_number
             + case when zone = 'IT_SICILY' and local_hour between 17 and 20 then 40 else 0 end
             as price,
         1000.0 * zone_number + 500 * sin(pi() * local_hour / 12) as load,

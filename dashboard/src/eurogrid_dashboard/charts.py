@@ -133,6 +133,36 @@ def band_line(
     return theme.time_axis(theme.layout(figure, value.unit))
 
 
+def area(
+    frame: pd.DataFrame, value: Line, hover_columns: Sequence[str] = (), hover_text: str = ""
+) -> go.Figure:
+    """One series filled down to zero, for a quantity whose spikes are the story."""
+    figure = go.Figure(
+        go.Scatter(
+            x=frame["ts_local"],
+            y=frame[value.column],
+            name=value.name,
+            mode="lines",
+            line={"color": value.color, "width": 1.5},
+            fill="tozeroy",
+            fillcolor=_tint(value.color),
+            customdata=_with(frame, *hover_columns),
+            hovertemplate=f"<b>{value.name}</b><br>{WHEN}<br>%{{y:,.{value.digits}f}} "
+            f"{value.unit}{hover_text}<extra></extra>",
+            connectgaps=False,
+        )
+    )
+    theme.layout(figure, value.unit, height=300)
+    figure.update_layout(showlegend=False)
+    return theme.time_axis(figure)
+
+
+def _tint(color: str, alpha: float = 0.25) -> str:
+    """A hex color made translucent, for a fill under its own line."""
+    red, green, blue = (int(color[index : index + 2], 16) for index in (1, 3, 5))
+    return f"rgba({red},{green},{blue},{alpha})"
+
+
 @dataclass(frozen=True)
 class Panel:
     """One panel of a figure whose panels share the time axis."""
@@ -177,7 +207,6 @@ def aligned(frame: pd.DataFrame, spec: Aligned) -> go.Figure:
             trace.showlegend = item.legend and item.name not in seen
             seen.add(item.name)
             figure.add_trace(trace, row=row, col=1)
-        figure.update_yaxes(title_text=panel.title, row=row, col=1)
     for span in spec.spans:
         figure.add_vrect(
             x0=span.start,
@@ -191,6 +220,8 @@ def aligned(frame: pd.DataFrame, spec: Aligned) -> go.Figure:
     theme.layout(figure, None, height=spec.height)
     figure.update_layout(hovermode="x unified", showlegend=True)
     figure.update_yaxes(gridcolor=theme.GRID, zeroline=False, tickformat=",")
+    for row, panel in enumerate(spec.panels, start=1):  # after the layout, which clears titles
+        figure.update_yaxes(title_text=panel.title, row=row, col=1)
     figure.update_xaxes(
         showspikes=True, spikemode="across", spikethickness=1, spikecolor=theme.MUTED
     )
@@ -221,6 +252,7 @@ def heatmap(frame: pd.DataFrame, unit: str, weekly: bool) -> go.Figure:
         )
     )
     theme.layout(figure, "Hour of the day (Rome)", height=420)
+    figure.update_xaxes(tickformat="%d %b" if weekly else "%a %d %b")
     figure.update_yaxes(autorange="reversed", showgrid=False, tickformat=None, dtick=3)
     return figure
 
@@ -254,8 +286,9 @@ def stacked_area(frame: pd.DataFrame, value: str, unit: str) -> go.Figure:
         height=420,
         legend={"traceorder": "reversed", "y": -0.18, "yanchor": "top", "x": 0, "xanchor": "left"},
     )
-    figure.update_xaxes(tickangle=0, nticks=6)
-    return theme.time_axis(figure)
+    theme.time_axis(figure)
+    figure.update_xaxes(tickangle=0, nticks=5)
+    return figure
 
 
 def scatter_with_median(
@@ -270,7 +303,9 @@ def scatter_with_median(
     y_digits: int = 0,
 ) -> go.Figure:
     """Dots per hour, the median per bin as a line, and the bin's middle half as a band."""
-    x_unit, y_unit = x_title.split(", ")[-1], y_title.split(", ")[-1]
+    x_unit, y_unit = (
+        title.rsplit(", ", 1)[1] if ", " in title else "" for title in (x_title, y_title)
+    )
     figure = go.Figure(
         [
             go.Scattergl(

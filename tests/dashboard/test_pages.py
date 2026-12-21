@@ -11,12 +11,27 @@ from tests.dashboard.conftest import make_lakehouse
 APP = str(PAGES.parent / "app.py")
 
 
-def open_app(lakehouse: Path, monkeypatch: pytest.MonkeyPatch, page: str | None = None) -> AppTest:
+def open_app(lakehouse: Path, monkeypatch: pytest.MonkeyPatch) -> AppTest:
+    """The app itself, with its navigation: it opens on the Overview."""
     monkeypatch.setenv("DASHBOARD_LAKEHOUSE_FILE", str(lakehouse))
-    app = AppTest.from_file(APP, default_timeout=60).run()
-    if page is not None:
-        app.switch_page(str(PAGES / f"{page}.py")).run()
-    return app
+    return AppTest.from_file(APP, default_timeout=60).run()
+
+
+PAGE = """
+import runpy
+from eurogrid_dashboard import clock, filters
+
+filters.sidebar(clock.today())
+runpy.run_path({path!r}, run_name="__main__")
+"""
+
+
+def open_page(lakehouse: Path, monkeypatch: pytest.MonkeyPatch, page: str) -> AppTest:
+    """A page with the sidebar, as app.py runs it; AppTest's switch_page would skip the sidebar."""
+    monkeypatch.setenv("DASHBOARD_LAKEHOUSE_FILE", str(lakehouse))
+    return AppTest.from_string(
+        PAGE.format(path=str(PAGES / f"{page}.py")), default_timeout=60
+    ).run()
 
 
 def texts(app: AppTest) -> str:
@@ -72,3 +87,59 @@ def test_without_meter_tables_the_overview_still_renders(
 
     assert not app.exception and not app.error
     assert "No meter tables yet" in texts(app)
+
+
+def test_the_market_page_shows_its_kpis_and_five_charts(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "market")
+
+    assert not app.exception
+    assert not app.error, [error.value for error in app.error]
+    page = texts(app)
+    for label in ("Mean price", "Dearest hour", "Hours with split zones", "Renewable share"):
+        assert label in page
+    assert "Data up to: prices 01 Apr 2026 00:00 Rome time (22:00 UTC)" in page
+    assert len(app.get("plotly_chart")) == 5
+    # Sicily is dearer than the rest from 17:00 to 20:00: 28 of the 167 hours split the zones.
+    assert "16.8%" in page
+
+
+def test_the_market_heatmap_follows_its_zone_and_one_zone_has_no_spread(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "market")
+    app.sidebar.multiselect(key="zones").set_value(["IT_SICILY"]).run()
+    app.selectbox(key="market_heatmap_zone").set_value("IT_SICILY").run()
+
+    assert not app.exception and not app.error
+    page = texts(app)
+    assert "Price by hour of day and date, IT_SICILY" in page
+    assert "The zonal spread needs two zones or more" in page
+    assert len(app.get("plotly_chart")) == 4
+
+
+def test_the_market_page_without_zones_asks_for_one(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "market")
+    app.sidebar.multiselect(key="zones").set_value([]).run()
+
+    assert not app.exception
+    assert "No zone selected" in texts(app)
+    assert not app.get("plotly_chart")
+
+
+def test_a_long_custom_period_is_resampled_and_still_renders(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    period = (date(2025, 1, 1), date(2026, 3, 31))  # 455 days: weekly heatmap, daily steps
+    app = open_page(lakehouse_file, monkeypatch, "market")
+    app.sidebar.radio(key="period").set_value("Custom").run()
+    app.sidebar.date_input(key="custom_days").set_value(period).run()
+
+    assert not app.exception and not app.error
+    assert "Price by hour of day and week, Italy" in texts(app)
+    assert len(app.get("plotly_chart")) == 5
