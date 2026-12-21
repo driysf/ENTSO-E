@@ -26,19 +26,26 @@ You need Linux (on Windows, WSL2 with Ubuntu), Docker with Compose, `make` and
 
 | | Batch only (`make up`) | With streaming (`make stream`) |
 |---|---|---|
-| Memory for Docker | 4 GB | 8 GB, 11 GB to replay while streaming |
+| Memory for Docker | 4 GB | 10 GB with the dashboard, 11 GB to replay while streaming |
 | CPU cores | 2 | 4 |
 | Free disk | 10 GB | 15 GB, 45 GB after a month |
 
 Measured: the batch stack uses about 1.4 GB, and Spark adds 1.5 GB for a minute while Dagster compacts tables. With
 streaming, the other containers peak at 4.75 GB during compaction and the Spark job at about 2.8 GB in the worst case
-(it is capped at 3.5 GB): about 7.6 GB together. A replay adds up to 2.8 GB more ([ADR 0010](docs/adr/0010-spark-streaming.md)).
+(it is capped at 3.5 GB): about 7.6 GB together. The dashboard adds up to 0.4 GB (it is capped at 768 MB), and 10 GB
+leaves room for Docker and WSL themselves. A replay adds up to 2.8 GB more
+([ADR 0010](docs/adr/0010-spark-streaming.md)).
 The images take about 6 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
 and silver, plus up to 10 GB of files that the meter models replaced and that go the next night
 ([ADR 0013](docs/adr/0013-silver-meter-readings.md)).
 
-On Windows, Docker Desktop's WSL2 backend gets half of the computer's memory by default. To change it, set `memory=11GB`
-under `[wsl2]` in `%UserProfile%\.wslconfig`, then run `wsl --shutdown` and restart Docker Desktop.
+On Windows, Docker Desktop's WSL2 backend gets half of the computer's memory by default. To change it, edit
+`%UserProfile%\.wslconfig`, then run `wsl --shutdown` and restart Docker Desktop:
+
+```ini
+[wsl2]
+memory=10GB   # streaming and the dashboard; 11GB to replay while streaming
+```
 
 On WSL2, enable your distribution in Docker Desktop (Settings > Resources > WSL integration) and clone into the
 Linux filesystem (`~/`), because `/mnt/c` and `/mnt/d` are much slower.
@@ -179,18 +186,27 @@ Settings are in `.env`.
 A local Streamlit dashboard on the gold tables and the aggregated meter tables, on http://127.0.0.1:8501:
 
 ```bash
-make dashboard        # start the stack and the dashboard
-make dashboard-down   # stop the dashboard, the rest keeps running
+make dashboard              # start the stack and the dashboard
+make dashboard-down         # stop the dashboard, the rest keeps running
+make dashboard-screenshots  # screenshot every page at 1440x900 and 1920x1080 into screenshots/
 ```
 
-- **Market:** hourly day-ahead price, renewable share and residual load per zone, for a range of days.
-- **Renewables vs weather:** wind and solar generation against wind speed and radiation, one dot per hour, for a zone.
-- **Meter fleet:** import, export, net and generation of the simulated devices per quarter-hour and zone, and how
-  many clocks were ok, off, drifting or on local time each day.
+- **Overview:** Italy today and tomorrow at a glance: tomorrow's price, the renewable share and residual-load peak
+  of the latest complete day, the meter fleet's energy today, data freshness and pipeline health, each with its
+  change and a 14-day sparkline.
+- **Market:** when prices are high (a heatmap of hour against date), when the zones split (the zonal spread), and
+  how price falls as the renewable share rises; residual load and price on one time axis.
+- **Renewables vs weather:** a zone's wind and solar power curves against observed weather, and output with the
+  weather over time. ERA5 observations arrive about 6 days late; the forecast covers the recent days, dashed.
+- **Meter fleet:** devices reporting, net import, export share and clock corrections; the daily profile of net
+  import, import and export, clock verdicts and data quality per day.
 
-Times are Rome time, with UTC in the tooltips. Each page says how far its data goes, so a source that stopped is
-obvious. Results are cached for five minutes. It is local only: it has no authentication, and ENTSO-E data must not be
-republished ([ADR 0014](docs/adr/0014-local-dashboard.md)).
+The sidebar's period and zones apply to every page but the Overview. Times are Rome time, with UTC in the tooltips;
+each page says how far its data goes, and warns when a source is later than its schedule. Every chart has a caption
+on how to read it and a table of its numbers. Every page loads in about a second, results are cached for five
+minutes, and the container stays under 0.4 GB. It is local only: it has no authentication, and ENTSO-E data must not
+be republished ([ADR 0014](docs/adr/0014-local-dashboard.md),
+[spec](docs/dashboard-spec.md)).
 
 ## Documentation
 - [Architecture](docs/architecture.md)
