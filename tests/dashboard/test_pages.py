@@ -143,3 +143,33 @@ def test_a_long_custom_period_is_resampled_and_still_renders(
     assert not app.exception and not app.error
     assert "Price by hour of day and week, Italy" in texts(app)
     assert len(app.get("plotly_chart")) == 5
+
+
+def test_the_renewables_page_draws_the_curves_from_the_days_era5_covers(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "renewables")
+
+    assert not app.exception
+    assert not app.error, [error.value for error in app.error]
+    page = texts(app)
+    for label in ("Wind generation", "Solar generation", "Wind and solar share"):
+        assert label in page
+    assert "Last observed weather" in page and "5 d 18 h ago" in page
+    # The period (25 to 31 Mar) starts after ERA5 ends (24 Mar), so the curves take 30 days to it.
+    assert "Wind output against wind speed, IT_NORTH, 23 Feb to 24 Mar" in page
+    assert "ERA5 does not cover the chosen period yet" in page
+    assert len(app.get("plotly_chart")) == 3
+
+
+def test_the_time_series_shades_the_forecast_hours(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "renewables")
+    app.radio(key="renewables_kind").set_value("solar").run()
+
+    assert not app.exception and not app.error
+    [figure] = [
+        chart for chart in app.get("plotly_chart") if "Radiation, forecast" in chart.proto.spec
+    ]
+    assert "ERA5 observations arrive" in figure.proto.spec

@@ -208,15 +208,25 @@ def aligned(frame: pd.DataFrame, spec: Aligned) -> go.Figure:
             seen.add(item.name)
             figure.add_trace(trace, row=row, col=1)
     for span in spec.spans:
-        figure.add_vrect(
-            x0=span.start,
-            x1=span.end,
-            fillcolor="rgba(102,102,102,0.08)",
-            line_width=0,
-            annotation_text=span.label,
-            annotation_position="top left",
-            annotation_font={"color": theme.MUTED, "size": 12},
-        )
+        for row in range(1, len(spec.panels) + 1):  # shaded in every panel, labelled in the top one
+            label = (
+                {
+                    "annotation_text": span.label,
+                    "annotation_position": "top left",
+                    "annotation_font": {"color": theme.MUTED, "size": 12},
+                }
+                if row == 1
+                else {}
+            )
+            figure.add_vrect(
+                x0=span.start,
+                x1=span.end,
+                fillcolor="rgba(102,102,102,0.08)",
+                line_width=0,
+                row=row,
+                col=1,
+                **label,
+            )
     theme.layout(figure, None, height=spec.height)
     figure.update_layout(hovermode="x unified", showlegend=True)
     figure.update_yaxes(gridcolor=theme.GRID, zeroline=False, tickformat=",")
