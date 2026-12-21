@@ -59,7 +59,8 @@ account. Subjects start with `[eurogrid] FAIL`, `[eurogrid] RECOVERED` or `[euro
 - **A blocked token** (HTTP 429) tags its run. The email says that the block lasts about 10 minutes and what to look
   for. Other runs blocked within 30 minutes are not reported again.
 
-The cursor only moves on once the emails are sent. If Gmail refuses one, the next tick sends it again.
+The cursor remembers each alert once its email is sent. If Gmail refuses one, the sensor logs it and stops there;
+the next tick sends that one and those after it, never the ones already sent.
 
 ### Stream checks, every 5 minutes while the stream runs
 Five checks on `bronze.meter_readings`, which Spark writes, so Dagster knows it as an external asset. One run reads the
