@@ -48,3 +48,31 @@ timestamptz '{{ var("start_day") }} 00:00:00+00'
 current_date - interval {{ var("meter_lookback_days") | int }} day
 {%- endif -%}
 {%- endmacro %}
+
+
+{#
+  The median per device and day from a histogram: rows of (device_id, day, value, n), where n values
+  lie at `value`. With an even count, the mean of the two middle values. `carried` columns are the
+  same in every row of a device and day.
+#}
+{% macro histogram_median(histogram, carried=[]) -%}
+select
+    device_id,
+    day,
+    {%- for column in carried %}
+    any_value({{ column }}) as {{ column }},
+    {%- endfor %}
+    any_value(total)::bigint as events,
+    (
+        min(value) filter (where below + n >= (total + 1) // 2)
+        + min(value) filter (where below + n >= total // 2 + 1)
+    ) / 2 as median
+from (
+    select
+        *,
+        sum(n) over (partition by device_id, day order by value) - n as below,
+        sum(n) over (partition by device_id, day) as total
+    from {{ histogram }}
+)
+group by device_id, day
+{%- endmacro %}

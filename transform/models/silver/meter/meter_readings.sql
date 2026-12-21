@@ -11,134 +11,81 @@
 {#- One day earlier for each device's previous reading; one day later for late events. #}
 {%- set read_from = none if window.start is none else "(" ~ window.start ~ ") - interval 1 day" %}
 {%- set read_to = none if window.end is none else "(" ~ window.end ~ ") + interval 1 day" %}
-{%- set tolerance = var("clock_tolerance_s") %}
 
-with arrived as (
-    {%- for table in ["meter_readings", "meter_readings_quarantine"] %}
-    {% if not loop.first %}union all{% endif %}
-    select
-        event_id,
-        device_id,
-        device_type,
-        zone,
-        event_time as event_time_raw,
-        power_w,
-        energy_import_wh,
-        energy_export_wh,
-        energy_generated_wh,
-        arrived_at,
-        kafka_partition,
-        kafka_offset,
-        '{{ "readings" if loop.first else "quarantine" }}' as source,
-        {{ "null" if loop.first else "reason" }}::varchar as quarantine_reason
-    from {{ source("bronze", table) }}
-    where true
-        {%- if read_from %} and arrived_at >= {{ read_from }}{% endif %}
-        {%- if read_to %} and arrived_at < {{ read_to }}{% endif %}
-        {#- On-time events lie within 2 hours of their arrival, and that table is split by event day. #}
-        {%- if loop.first and read_from %} and event_time >= {{ read_from }} - interval 2 hour{% endif %}
-        {%- if loop.first and read_to %} and event_time < {{ read_to }} + interval 5 minute{% endif %}
-    {%- endfor %}
-),
+with {{ meter_events(read_from, read_to) }},
 
--- A copy can land in both tables, for example an on-time original and a late copy.
-events as (
-    select
-        * exclude (kafka_partition, kafka_offset),
-        epoch(event_time_raw) - epoch(arrived_at) as raw_offset_s
-    from arrived
-    qualify row_number() over (
-        partition by event_id order by arrived_at, kafka_partition, kafka_offset
-    ) = 1
-),
-
--- What each device's clock did on each day it sent something: late events barely move a median.
-device_days as (
-    select
-        device_id,
-        arrived_at::date as arrival_day,
-        median(raw_offset_s) as median_offset_s,
-        median(epoch(arrived_at)) as median_arrival_s,
-        {{ rome_offset_s("arrived_at::date::timestamptz + interval 12 hour") }} as rome_offset_s
-    from events
-    group by all
-),
-
+-- The clocks of the days that the events arrived on. Where each day's median sits on the device's
+-- own clock, for the interpolation; a day whose clock was right counts as 0, and days of local
+-- time are left out of the line.
 clocks as (
     select
         *,
-        case
-            when abs(median_offset_s - rome_offset_s) <= {{ tolerance }} then 'local_time'
-            when abs(median_offset_s) <= {{ tolerance }} then 'ok'
-            when abs(offset_change_s) > {{ var("drift_s") }} then 'drifting'
-            else 'offset'
-        end as clock_status
+        lag(anchor_s ignore nulls) over device as prev_anchor_s,
+        lag(anchor_offset_s ignore nulls) over device as prev_anchor_offset_s,
+        lead(anchor_s ignore nulls) over device as next_anchor_s,
+        lead(anchor_offset_s ignore nulls) over device as next_anchor_offset_s
     from (
         select
-            *,
-            (median_offset_s - lag(median_offset_s) over device)
-                / date_diff('day', lag(arrival_day) over device, arrival_day) as offset_change_s
-        from device_days
-        window device as (partition by device_id order by arrival_day)
+            device_id,
+            day,
+            median_offset_s,
+            clock_status,
+            case clock_status
+                when 'local_time' then null
+                when 'ok' then 0
+                else median_offset_s
+            end as anchor_offset_s,
+            median_arrival_s + anchor_offset_s as anchor_s
+        from {{ ref("meter_clock_daily") }}
+        where true
+            {%- if read_from %} and day >= ({{ read_from }})::date - 1{% endif %}
+            {%- if read_to %} and day <= ({{ read_to }})::date{% endif %}
     )
+    window device as (partition by device_id order by day)
 ),
 
--- Where each day's median sits on the device's own clock, for the interpolation.
-anchors as (
+corrected as not materialized (
     select
-        *,
-        lag(anchor_s) over device as prev_anchor_s,
-        lag(anchor_offset_s) over device as prev_anchor_offset_s,
-        lead(anchor_s) over device as next_anchor_s,
-        lead(anchor_offset_s) over device as next_anchor_offset_s
-    from (
-        select
-            *,
-            case when clock_status in ('drifting', 'offset') then median_offset_s else 0 end
-                as anchor_offset_s,
-            median_arrival_s
-                + case when clock_status in ('drifting', 'offset') then median_offset_s else 0 end
-                as anchor_s
-        from clocks
-        where clock_status != 'local_time'
-    )
-    window device as (partition by device_id order by arrival_day)
-),
-
-corrected as (
-    select
-        e.*,
+        e.* exclude (raw_offset_s),
         c.clock_status,
         c.median_offset_s as device_day_offset_s,
         round(case
             when c.clock_status = 'local_time'
                 then {{ local_time_offset_s("e.event_time_raw", "e.arrived_at", "c.median_offset_s") }}
             else coalesce({{ interpolated_offset_s(
-                "epoch(e.event_time_raw)", "a.anchor_s", "a.anchor_offset_s",
-                "a.prev_anchor_s", "a.prev_anchor_offset_s", "a.next_anchor_s", "a.next_anchor_offset_s"
+                "epoch(e.event_time_raw)", "c.anchor_s", "c.anchor_offset_s",
+                "c.prev_anchor_s", "c.prev_anchor_offset_s", "c.next_anchor_s", "c.next_anchor_offset_s"
             ) }}, 0)
         end, 3) as clock_correction_s
     from events as e
-    inner join clocks as c
-        on c.device_id = e.device_id and c.arrival_day = e.arrived_at::date
-    left join anchors as a
-        on a.device_id = e.device_id and a.arrival_day = e.arrived_at::date
+    -- One row per device and day: the small side, which the hash join is built from.
+    inner join clocks as c on c.device_id = e.device_id and c.day = e.arrived_at::date
 ),
 
-with_devices as (
+timed as not materialized (
+    select *, event_time_raw - to_seconds(clock_correction_s) as event_time_utc
+    from corrected
+),
+
+-- Each device's last reading before the window, by corrected time: all that the first delta in the
+-- window needs, and much cheaper than sorting the whole day before.
+{%- set before = "event_time_utc < " ~ window.start if window.start is not none else "false" %}
+before_window as (
     select
-        c.* exclude (zone, raw_offset_s),
-        coalesce(d.zone, c.zone) as zone,
-        d.site_id,
-        d.device_id is null as unknown_device,
-        c.event_time_raw - to_seconds(c.clock_correction_s) as event_time_utc,
-        case
-            when c.clock_correction_s = 0 then 'none'
-            when c.clock_status = 'local_time' then 'local_time'
-            else 'median_offset'
-        end as correction_method
-    from corrected as c
-    left join {{ source("reference", "devices") }} as d on d.device_id = c.device_id
+        device_id,
+        arg_max(
+            {
+                'event_id': event_id,
+                'energy_import_wh': energy_import_wh,
+                'energy_export_wh': energy_export_wh,
+                'energy_generated_wh': energy_generated_wh,
+            },
+            (event_time_utc, event_id)
+        ) as last,
+        max(event_time_utc) as event_time_utc
+    from timed
+    where {{ before }}
+    group by device_id
 ),
 
 -- The previous reading of the same device, by corrected time.
@@ -149,40 +96,51 @@ previous as (
         lag(energy_export_wh) over device as prev_export_wh,
         lag(energy_generated_wh) over device as prev_generated_wh,
         lag(event_id) over device is null as first_reading
-    from with_devices
+    from (
+        select *, false as before_window from timed
+        where {{ rows_in_window("event_time_utc") }}
+        union all by name
+        select device_id, event_time_utc, unnest(last), true as before_window
+        from before_window
+    )
     window device as (partition by device_id order by event_time_utc, event_id)
 )
 
 select
-    event_id,
-    device_id,
-    device_type,
-    zone,
-    site_id,
-    unknown_device,
-    event_time_utc,
-    event_time_raw,
-    clock_correction_s,
-    correction_method,
-    clock_status,
-    device_day_offset_s,
-    arrived_at,
-    source,
-    quarantine_reason,
-    power_w,
-    energy_import_wh,
-    energy_export_wh,
-    energy_generated_wh,
+    p.event_id::varchar as event_id,
+    p.device_id,
+    p.device_type,
+    coalesce(d.zone, p.zone) as zone,
+    d.site_id,
+    d.device_id is null as unknown_device,
+    p.event_time_utc,
+    p.event_time_raw,
+    p.clock_correction_s,
+    case
+        when p.clock_correction_s = 0 then 'none'
+        when p.clock_status = 'local_time' then 'local_time'
+        else 'median_offset'
+    end as correction_method,
+    p.clock_status,
+    p.device_day_offset_s,
+    p.arrived_at,
+    p.source,
+    p.quarantine_reason,
+    p.power_w,
+    p.energy_import_wh,
+    p.energy_export_wh,
+    p.energy_generated_wh,
     -- After a reset the register counts again from 0, so its value is the energy since then.
-    case when energy_import_wh < prev_import_wh then energy_import_wh
-        else energy_import_wh - prev_import_wh end as delta_import_wh,
-    case when energy_export_wh < prev_export_wh then energy_export_wh
-        else energy_export_wh - prev_export_wh end as delta_export_wh,
-    case when energy_generated_wh < prev_generated_wh then energy_generated_wh
-        else energy_generated_wh - prev_generated_wh end as delta_generated_wh,
-    coalesce(energy_import_wh < prev_import_wh, false)
-        or coalesce(energy_export_wh < prev_export_wh, false)
-        or coalesce(energy_generated_wh < prev_generated_wh, false) as counter_reset,
-    first_reading
-from previous
-where {{ rows_in_window("event_time_utc") }}
+    case when p.energy_import_wh < p.prev_import_wh then p.energy_import_wh
+        else p.energy_import_wh - p.prev_import_wh end as delta_import_wh,
+    case when p.energy_export_wh < p.prev_export_wh then p.energy_export_wh
+        else p.energy_export_wh - p.prev_export_wh end as delta_export_wh,
+    case when p.energy_generated_wh < p.prev_generated_wh then p.energy_generated_wh
+        else p.energy_generated_wh - p.prev_generated_wh end as delta_generated_wh,
+    coalesce(p.energy_import_wh < p.prev_import_wh, false)
+        or coalesce(p.energy_export_wh < p.prev_export_wh, false)
+        or coalesce(p.energy_generated_wh < p.prev_generated_wh, false) as counter_reset,
+    p.first_reading
+from previous as p
+left join {{ source("reference", "devices") }} as d on d.device_id = p.device_id
+where not p.before_window

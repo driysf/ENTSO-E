@@ -9,7 +9,10 @@ eurogrid:
       schema: silver
       threads: 1
       extensions: [iceberg]
-      settings: { TimeZone: UTC }
+      # Measured on two days of meter events (ADR 0013): with more, dbt could push the stack past
+      # 8 GB. Past the limit DuckDB spills to the temporary directory, which must be writable.
+      settings: { TimeZone: UTC, memory_limit: 1GB, threads: 2, preserve_insertion_order: false }
+      config_options: { temp_directory: /tmp/duckdb }
       attach:
         - path: "{{ env_var('ICEBERG_WAREHOUSE', 'lakehouse') }}"
           alias: lakehouse

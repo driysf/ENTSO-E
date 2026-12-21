@@ -8,6 +8,9 @@
   A model with its own `lookback_days` config (the meter models) is too large for "everything": a
   first run or a rebuild covers its lookback, and older days are built by naming them.
 
+  `extend_window_days` widens the window by that many days on each side, for a model that others
+  read beyond their own window (meter_clock_daily).
+
   A model with an `events_kept_days` config reads events that the nightly maintenance deletes
   after that many days (ADR 0013). Its window never starts earlier than the second-oldest kept
   day, whose readings still have their previous reading: rebuilding a day whose events are gone
@@ -20,17 +23,22 @@
 {%- set everything = not is_incremental() or var("full_rebuild") or flags.FULL_REFRESH -%}
 {%- if (first is none) != (last is none) -%}
     {{ exceptions.raise_compiler_error("Set both start_day and end_day, or neither") }}
-{%- elif first is not none -%}
-    {%- set start = "timestamptz '" ~ first ~ " 00:00:00+00'" -%}
+{%- elif everything and own_lookback is none and first is none -%}
+    {{ return({"start": none, "end": none}) }}
+{%- else -%}
+    {%- set extend = config.get("extend_window_days", 0) | int -%}
+    {%- if first is not none -%}
+        {%- set start = "timestamptz '" ~ first ~ " 00:00:00+00' - interval " ~ extend ~ " day" -%}
+        {%- set end = "timestamptz '" ~ last ~ " 00:00:00+00' + interval " ~ (1 + extend) ~ " day" -%}
+    {%- else -%}
+        {%- set start = "current_date - interval " ~ (lookback + extend) ~ " day" -%}
+        {%- set end = none -%}
+    {%- endif -%}
     {%- set kept = config.get("events_kept_days") -%}
     {%- if kept is not none -%}
         {%- set start = "greatest(" ~ start ~ ", current_date - interval " ~ ((kept | int) - 1) ~ " day)" -%}
     {%- endif -%}
-    {{ return({"start": start, "end": "timestamptz '" ~ last ~ " 00:00:00+00' + interval 1 day"}) }}
-{%- elif everything and own_lookback is none -%}
-    {{ return({"start": none, "end": none}) }}
-{%- else -%}
-    {{ return({"start": "current_date - interval " ~ lookback ~ " day", "end": none}) }}
+    {{ return({"start": start, "end": end}) }}
 {%- endif -%}
 {% endmacro %}
 

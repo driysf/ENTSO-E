@@ -47,7 +47,18 @@ models:
         description: No earlier reading of the device in the day before the run's window, so no delta.
 
   - name: meter_clock_daily
-    description: Each device's clock per UTC day of arrival, and how many of its events were corrected.
+    description: >
+      Each device's clock per UTC day of arrival, from the same events as meter_readings, which corrects times
+      with it. Its window reaches a day beyond the run's on each side.
+    columns:
+      - name: median_offset_s
+        description: The median of event time minus arrival, in seconds. Transport makes it about -2 for a right clock.
+      - name: median_arrival_s
+        description: The median arrival, in seconds since 1970, where on the day that offset applies.
+      - name: offset_change_s
+        description: How far the median moved per day since the device's previous day. Null on its first day.
+      - name: clock_status
+        description: As in meter_readings.
 
   - name: meter_energy_15min
     description: >
@@ -65,25 +76,28 @@ unit_tests:
     given:
       - input: source('bronze', 'meter_readings')
         rows:
-          - {event_id: e1, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:00+00", arrived_at: "2026-12-10 10:00:02+00", energy_import_wh: 100, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1}
-          - {event_id: e2, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:10+00", arrived_at: "2026-12-10 10:00:12+00", energy_import_wh: 150, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2}
-          - {event_id: e3, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:20+00", arrived_at: "2026-12-10 10:00:22+00", energy_import_wh: 30, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3}
+          - {event_id: 00000000-0000-0000-0000-0000000000e1, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:00+00", arrived_at: "2026-12-10 10:00:02+00", energy_import_wh: 100, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1}
+          - {event_id: 00000000-0000-0000-0000-0000000000e2, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:10+00", arrived_at: "2026-12-10 10:00:12+00", energy_import_wh: 150, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2}
+          - {event_id: 00000000-0000-0000-0000-0000000000e3, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:20+00", arrived_at: "2026-12-10 10:00:22+00", energy_import_wh: 30, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3}
       - input: source('bronze', 'meter_readings_quarantine')
         rows:
-          - {event_id: e2, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:10+00", arrived_at: "2026-12-10 12:30:00+00", energy_import_wh: 150, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 9, reason: too_late}
+          - {event_id: 00000000-0000-0000-0000-0000000000e2, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:10+00", arrived_at: "2026-12-10 12:30:00+00", energy_import_wh: 150, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 9, reason: too_late}
       - input: source('reference', 'devices')
         rows:
           - {device_id: m1, site_id: s1, zone: IT_NORTH}
+      - input: ref('meter_clock_daily')
+        rows:
+          - {device_id: m1, day: 2026-12-10, median_offset_s: -2, median_arrival_s: 1796896800, clock_status: ok}
     expect:
       rows:
-        - {event_id: e1, source: readings, delta_import_wh: null, delta_export_wh: null, counter_reset: false, first_reading: true, correction_method: none}
-        - {event_id: e2, source: readings, delta_import_wh: 50, delta_export_wh: 0, counter_reset: false, first_reading: false, correction_method: none}
-        - {event_id: e3, source: readings, delta_import_wh: 30, delta_export_wh: 0, counter_reset: true, first_reading: false, correction_method: none}
+        - {event_id: 00000000-0000-0000-0000-0000000000e1, source: readings, delta_import_wh: null, delta_export_wh: null, counter_reset: false, first_reading: true, correction_method: none}
+        - {event_id: 00000000-0000-0000-0000-0000000000e2, source: readings, delta_import_wh: 50, delta_export_wh: 0, counter_reset: false, first_reading: false, correction_method: none}
+        - {event_id: 00000000-0000-0000-0000-0000000000e3, source: readings, delta_import_wh: 30, delta_export_wh: 0, counter_reset: true, first_reading: false, correction_method: none}
 
   - name: meter_local_time_is_undone_also_in_the_repeated_autumn_hour
     description: >
       On 25 October 2026 Rome's 02:30 happens twice, at 00:30 and 01:30 UTC. The arrival tells which one the
-      device meant; the median offset (one hour that day) makes the device a local-time one.
+      device meant.
     model: meter_readings
     overrides: { macros: { is_incremental: false }, vars: { start_day: "2026-10-25", end_day: "2026-10-25" } }
     given:
@@ -91,40 +105,73 @@ unit_tests:
         rows: []
       - input: source('bronze', 'meter_readings_quarantine')
         rows:
-          - {event_id: a, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 02:30:00+00", arrived_at: "2026-10-25 00:30:03+00", energy_import_wh: 10, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1, reason: future_time}
-          - {event_id: b, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 02:30:00+00", arrived_at: "2026-10-25 01:30:03+00", energy_import_wh: 20, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2, reason: future_time}
-          - {event_id: c, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 13:00:00+00", arrived_at: "2026-10-25 12:00:03+00", energy_import_wh: 30, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3, reason: future_time}
+          - {event_id: 00000000-0000-0000-0000-00000000000a, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 02:30:00+00", arrived_at: "2026-10-25 00:30:03+00", energy_import_wh: 10, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1, reason: future_time}
+          - {event_id: 00000000-0000-0000-0000-00000000000b, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 02:30:00+00", arrived_at: "2026-10-25 01:30:03+00", energy_import_wh: 20, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2, reason: future_time}
+          - {event_id: 00000000-0000-0000-0000-00000000000c, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-10-25 13:00:00+00", arrived_at: "2026-10-25 12:00:03+00", energy_import_wh: 30, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3, reason: future_time}
       - input: source('reference', 'devices')
         rows:
           - {device_id: m2, site_id: s2, zone: IT_SOUTH}
+      - input: ref('meter_clock_daily')
+        rows:
+          - {device_id: m2, day: 2026-10-25, median_offset_s: 3597, median_arrival_s: 1792915200, clock_status: local_time}
     expect:
       rows:
-        - {event_id: a, event_time_utc: "2026-10-25 00:30:00+00", clock_correction_s: 7200, correction_method: local_time, clock_status: local_time, delta_import_wh: null}
-        - {event_id: b, event_time_utc: "2026-10-25 01:30:00+00", clock_correction_s: 3600, correction_method: local_time, clock_status: local_time, delta_import_wh: 10}
-        - {event_id: c, event_time_utc: "2026-10-25 12:00:00+00", clock_correction_s: 3600, correction_method: local_time, clock_status: local_time, delta_import_wh: 10}
+        - {event_id: 00000000-0000-0000-0000-00000000000a, event_time_utc: "2026-10-25 00:30:00+00", clock_correction_s: 7200, correction_method: local_time, clock_status: local_time, delta_import_wh: null}
+        - {event_id: 00000000-0000-0000-0000-00000000000b, event_time_utc: "2026-10-25 01:30:00+00", clock_correction_s: 3600, correction_method: local_time, clock_status: local_time, delta_import_wh: 10}
+        - {event_id: 00000000-0000-0000-0000-00000000000c, event_time_utc: "2026-10-25 12:00:00+00", clock_correction_s: 3600, correction_method: local_time, clock_status: local_time, delta_import_wh: 10}
 
-  - name: meter_a_moving_offset_is_drifting_and_corrected_along_the_days_medians
+  - name: meter_a_drifting_clock_is_corrected_along_the_days_medians
     description: >
       The device's clock gains 2 seconds an hour: 2 minutes ahead at 06:00 on the 9th, 3 at 12:00 on the 10th.
-      Off by more than a minute and moved by more than 20 seconds since the day before, so drifting on the 10th;
-      on the 9th, with no day before, only off. The line through the two days' medians undoes a steady drift
-      exactly, also before the first and after the last. An unknown device is kept and flagged.
+      The line through the two days' medians, each at its median arrival, undoes a steady drift exactly, also
+      before the first and after the last. An unknown device is kept and flagged.
     model: meter_readings
     overrides: { macros: { is_incremental: false }, vars: { start_day: "2026-12-09", end_day: "2026-12-10" } }
     given:
       - input: source('bronze', 'meter_readings')
         rows:
-          - {event_id: d1, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 06:02:00+00", arrived_at: "2026-12-09 06:00:00+00", energy_import_wh: 1, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1}
-          - {event_id: d2, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 12:02:12+00", arrived_at: "2026-12-09 12:00:00+00", energy_import_wh: 2, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2}
-          - {event_id: d3, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 12:03:00+00", arrived_at: "2026-12-10 12:00:00+00", energy_import_wh: 3, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3}
-          - {event_id: d4, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 18:03:12+00", arrived_at: "2026-12-10 18:00:00+00", energy_import_wh: 4, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 4}
+          - {event_id: 00000000-0000-0000-0000-0000000000d1, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 06:02:00+00", arrived_at: "2026-12-09 06:00:00+00", energy_import_wh: 1, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 1}
+          - {event_id: 00000000-0000-0000-0000-0000000000d2, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 12:02:12+00", arrived_at: "2026-12-09 12:00:00+00", energy_import_wh: 2, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 2}
+          - {event_id: 00000000-0000-0000-0000-0000000000d3, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 12:03:00+00", arrived_at: "2026-12-10 12:00:00+00", energy_import_wh: 3, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 3}
+          - {event_id: 00000000-0000-0000-0000-0000000000d4, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 18:03:12+00", arrived_at: "2026-12-10 18:00:00+00", energy_import_wh: 4, energy_export_wh: 0, kafka_partition: 0, kafka_offset: 4}
       - input: source('bronze', 'meter_readings_quarantine')
         rows: []
       - input: source('reference', 'devices')
         rows: []
+      - input: ref('meter_clock_daily')
+        rows:
+          - {device_id: m3, day: 2026-12-09, median_offset_s: 126, median_arrival_s: 1796806800, clock_status: offset}
+          - {device_id: m3, day: 2026-12-10, median_offset_s: 186, median_arrival_s: 1796914800, clock_status: drifting}
     expect:
       rows:
-        - {event_id: d1, event_time_utc: "2026-12-09 06:00:00+00", clock_correction_s: 120, clock_status: offset, correction_method: median_offset, unknown_device: true}
-        - {event_id: d2, event_time_utc: "2026-12-09 12:00:00+00", clock_correction_s: 132, clock_status: offset, correction_method: median_offset, unknown_device: true}
-        - {event_id: d3, event_time_utc: "2026-12-10 12:00:00+00", clock_correction_s: 180, clock_status: drifting, correction_method: median_offset, unknown_device: true}
-        - {event_id: d4, event_time_utc: "2026-12-10 18:00:00+00", clock_correction_s: 192, clock_status: drifting, correction_method: median_offset, unknown_device: true}
+        - {event_id: 00000000-0000-0000-0000-0000000000d1, event_time_utc: "2026-12-09 06:00:00+00", clock_correction_s: 120, clock_status: offset, correction_method: median_offset, unknown_device: true}
+        - {event_id: 00000000-0000-0000-0000-0000000000d2, event_time_utc: "2026-12-09 12:00:00+00", clock_correction_s: 132, clock_status: offset, correction_method: median_offset, unknown_device: true}
+        - {event_id: 00000000-0000-0000-0000-0000000000d3, event_time_utc: "2026-12-10 12:00:00+00", clock_correction_s: 180, clock_status: drifting, correction_method: median_offset, unknown_device: true}
+        - {event_id: 00000000-0000-0000-0000-0000000000d4, event_time_utc: "2026-12-10 18:00:00+00", clock_correction_s: 192, clock_status: drifting, correction_method: median_offset, unknown_device: true}
+
+  - name: meter_clocks_are_ok_local_time_off_or_drifting
+    description: >
+      m1 is 2 seconds behind its arrival, as transport makes it: ok. m2 is an hour ahead, Rome's offset in December:
+      local time. m3 gains 2 seconds an hour: off by more than a minute on the 9th, which has no day before, and
+      drifting on the 10th, 60 seconds further.
+    model: meter_clock_daily
+    overrides: { macros: { is_incremental: false }, vars: { start_day: "2026-12-09", end_day: "2026-12-11" } }
+    given:
+      - input: source('bronze', 'meter_readings')
+        rows:
+          - {event_id: 00000000-0000-0000-0000-0000000000f1, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-10 10:00:00+00", arrived_at: "2026-12-10 10:00:02+00", kafka_partition: 0, kafka_offset: 1}
+          - {event_id: 00000000-0000-0000-0000-0000000000f2, device_id: m1, device_type: meter, zone: IT_NORTH, event_time: "2026-12-11 10:00:00+00", arrived_at: "2026-12-11 10:00:02+00", kafka_partition: 0, kafka_offset: 2}
+          - {event_id: 00000000-0000-0000-0000-0000000000d1, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 06:02:00+00", arrived_at: "2026-12-09 06:00:00+00", kafka_partition: 0, kafka_offset: 3}
+          - {event_id: 00000000-0000-0000-0000-0000000000d2, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-09 12:02:12+00", arrived_at: "2026-12-09 12:00:00+00", kafka_partition: 0, kafka_offset: 4}
+          - {event_id: 00000000-0000-0000-0000-0000000000d3, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 12:03:00+00", arrived_at: "2026-12-10 12:00:00+00", kafka_partition: 0, kafka_offset: 5}
+          - {event_id: 00000000-0000-0000-0000-0000000000d4, device_id: m3, device_type: meter, zone: IT_SICILY, event_time: "2026-12-10 18:03:12+00", arrived_at: "2026-12-10 18:00:00+00", kafka_partition: 0, kafka_offset: 6}
+      - input: source('bronze', 'meter_readings_quarantine')
+        rows:
+          - {event_id: 00000000-0000-0000-0000-0000000000f3, device_id: m2, device_type: meter, zone: IT_SOUTH, event_time: "2026-12-10 11:00:01+00", arrived_at: "2026-12-10 10:00:03+00", kafka_partition: 1, kafka_offset: 1, reason: future_time}
+    expect:
+      rows:
+        - {device_id: m1, day: 2026-12-10, events: 1, median_offset_s: -2, offset_change_s: null, clock_status: ok}
+        - {device_id: m1, day: 2026-12-11, events: 1, median_offset_s: -2, offset_change_s: 0, clock_status: ok}
+        - {device_id: m2, day: 2026-12-10, events: 1, median_offset_s: 3598, offset_change_s: null, clock_status: local_time}
+        - {device_id: m3, day: 2026-12-09, events: 2, median_offset_s: 126, offset_change_s: null, clock_status: offset}
+        - {device_id: m3, day: 2026-12-10, events: 2, median_offset_s: 186, offset_change_s: 60, clock_status: drifting}

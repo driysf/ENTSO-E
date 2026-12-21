@@ -1,3 +1,4 @@
+import uuid
 from datetime import UTC, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -162,7 +163,7 @@ def create_meters(db: duckdb.DuckDBPyConnection) -> None:
             elif device == "m3":
                 offset = timedelta(seconds=120 + 200 * step / 288)
             row: dict[str, object] = {
-                "event_id": f"{device}-{step}",
+                "event_id": str(uuid.UUID(int=number << 32 | step)),
                 "device_id": device,
                 "device_type": kind,
                 "zone": zone,

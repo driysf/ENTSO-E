@@ -200,8 +200,12 @@ def test_meter_models_correct_clocks_count_energy_and_pass_their_tests(
 
     statuses = """
         select device_id, string_agg(distinct clock_status, ',' order by clock_status)
-        from silver.meter_clock_daily group by device_id order by device_id
+        from silver.meter_clock_daily where day >= current_date - 1
+        group by device_id order by device_id
     """
+    # A day before the others' window: meter_readings needs the clocks of the day before its own.
+    first_clock_day = "select min(day) from silver.meter_clock_daily"
+    assert query(lakehouse, first_clock_day) == [(TODAY - timedelta(days=2),)]
     assert query(lakehouse, statuses) == [
         ("i1", "ok"),
         ("m1", "ok"),
