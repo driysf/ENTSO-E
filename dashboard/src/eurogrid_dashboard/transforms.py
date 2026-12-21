@@ -37,7 +37,9 @@ def change(current: float | None, previous: float | None) -> float | None:
 
 def split(days: pd.DataFrame, column: str, start: date) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Rows of the period from `start` on, and those before it."""
-    dates = days[column].map(as_date) if not days.empty else days[column]
+    if days.empty:
+        return days, days
+    dates = days[column].map(as_date)
     return days[dates >= start], days[dates < start]
 
 

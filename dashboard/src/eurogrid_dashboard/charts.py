@@ -52,8 +52,9 @@ def _line(frame: pd.DataFrame, line: Line, x: str = "ts_local", daily: bool = Fa
         x=frame[x],
         y=frame[line.column],
         name=line.name,
-        mode="lines",
+        mode="lines+markers" if daily else "lines",
         line={"color": line.color, "width": theme.LINE_WIDTH, "dash": line.dash},
+        marker={"size": 7},
         opacity=line.opacity,
         customdata=None if daily else utc(frame),
         hovertemplate=f"<b>{line.name}</b><br>{when}<br>%{{y:,.{line.digits}f}} {line.unit}"
@@ -72,7 +73,14 @@ def lines(
 ) -> go.Figure:
     """Lines over time, one per item, all in one unit."""
     figure = go.Figure([_line(frame, item, x=x, daily=daily) for item in items])
-    return theme.time_axis(theme.layout(figure, y_title))
+    theme.layout(figure, y_title)
+    return _day_axis(figure) if daily else theme.time_axis(figure)
+
+
+def _day_axis(figure: go.Figure) -> go.Figure:
+    """Whole days on the x axis: no hours, and no tick twice."""
+    figure.update_xaxes(tickformat="%d %b", dtick=86_400_000)
+    return figure
 
 
 def zone_lines(
@@ -467,6 +475,7 @@ def mirrored(frame: pd.DataFrame, up: Line, down: Line, y_title: str) -> go.Figu
 
 def profile(frame: pd.DataFrame, unit: str) -> go.Figure:
     """The mean per hour of the day, with the 10th to 90th percentile over the days."""
+    frame = frame.set_index("hour").reindex(range(24)).reset_index()  # gaps where hours are missing
     hours = frame["hour"]
     figure = go.Figure(
         [
@@ -519,5 +528,5 @@ def day_bars(frame: pd.DataFrame, x: str, y: str, name: str, unit: str, color: s
         )
     )
     theme.layout(figure, unit)
-    figure.update_xaxes(tickformat="%d %b")
-    return figure
+    figure.update_yaxes(rangemode="tozero")
+    return _day_axis(figure)

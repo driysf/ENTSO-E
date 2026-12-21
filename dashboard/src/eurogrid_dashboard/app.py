@@ -15,6 +15,7 @@ navigation = st.navigation(
         st.Page(PAGES / "overview.py", title="Overview", icon=":material/dashboard:", default=True),
         st.Page(PAGES / "market.py", title="Market", icon=":material/euro:"),
         st.Page(PAGES / "renewables.py", title="Renewables vs weather", icon=":material/air:"),
+        st.Page(PAGES / "meter_fleet.py", title="Meter fleet", icon=":material/electric_meter:"),
     ]
 )
 filters.sidebar(clock.today())

@@ -94,3 +94,9 @@ def test_periods_and_safe_arithmetic() -> None:
     assert (len(current), len(previous)) == (1, 1)
     assert ratio(1, 0) is None and ratio(1, 4) == 0.25
     assert change(None, 1.0) is None and change(3.0, 1.0) == 2.0
+
+
+def test_an_empty_frame_splits_into_two_empty_ones() -> None:
+    empty = pd.DataFrame({"day": pd.Series(dtype="datetime64[us]")})
+
+    assert [len(part) for part in split(empty, "day", TODAY)] == [0, 0]

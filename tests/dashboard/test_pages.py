@@ -173,3 +173,53 @@ def test_the_time_series_shades_the_forecast_hours(
         chart for chart in app.get("plotly_chart") if "Radiation, forecast" in chart.proto.spec
     ]
     assert "ERA5 observations arrive" in figure.proto.spec
+
+
+def test_the_meter_fleet_page_shows_health_and_flows(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app = open_page(lakehouse_file, monkeypatch, "meter_fleet")
+
+    assert not app.exception
+    assert not app.error, [error.value for error in app.error]
+    page = texts(app)
+    for label in ("Devices reporting", "Net import today", "Export share", "Clock-corrected"):
+        assert label in page
+    assert ">10<" in page  # ten meters with a verdict on the last day
+    assert "Until 14:00 Rome" in page  # the last quarter-hour ends at 12:00 UTC
+    assert len(app.get("plotly_chart")) == 5
+
+
+def test_without_meter_tables_the_page_says_how_to_start_the_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lakehouse = make_lakehouse(tmp_path / "lakehouse.duckdb", meters=False)
+
+    app = open_page(lakehouse, monkeypatch, "meter_fleet")
+
+    assert not app.exception and not app.error
+    assert "No meter tables yet: start the stream with `make stream`." in texts(app)
+
+
+def test_a_period_without_meter_data_is_an_empty_state(
+    lakehouse_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import date
+
+    app = open_page(lakehouse_file, monkeypatch, "meter_fleet")
+    app.sidebar.radio(key="period").set_value("Custom").run()
+    app.sidebar.date_input(key="custom_days").set_value((date(2026, 3, 1), date(2026, 3, 10))).run()
+
+    assert not app.exception and not app.error
+    assert "No meter data in this period" in texts(app)
+    assert not app.get("plotly_chart")
+
+
+def test_every_page_is_in_the_navigation() -> None:
+    from eurogrid_dashboard.app import PAGES as views
+
+    app = (views.parent / "app.py").read_text(encoding="utf-8")
+
+    for view in views.glob("*.py"):
+        if view.name != "__init__.py":
+            assert f'"{view.name}"' in app

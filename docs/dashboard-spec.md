@@ -177,7 +177,8 @@ far (MWh), export share (export over import), share of readings with a corrected
 2. *Clock status per day* (right): stacked bars of devices per status, in status colors. A stack, because the parts
    add up to the devices reporting.
 3. *Import and export* (full width): import above zero and export below, per quarter-hour (resampled for long
-   periods), in kWh. Mirrored areas, because the two flows have one unit and opposite directions.
+   periods), as mean power in kW, so that steps of any length compare. Mirrored areas, because the two flows have one
+   unit and opposite directions.
 4. *Data quality* (left: shares, right: counts): per day, the share of readings that came from quarantine, the share
    of events rejected by the contract, and the share corrected for clocks, as lines; counter resets as bars. Shares
    and counts have different units, so two charts.
