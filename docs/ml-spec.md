@@ -66,6 +66,9 @@ spikes. Hyperparameters are fixed in code, chosen before the backtest and not tu
 - **For each test month M:** train on every delivery day before M (an expanding window), then forecast every day of
   M. The model is retrained each month. On the first issue time of M (the last day before M, at 10:00), the prices
   of every training day are already published, so this is what the daily job could have done.
+- **Model selection:** variants are compared on the validation window only (December 2025 to August 2026). The
+  chosen one is then run once on the holdout (September to November 2026), and the holdout is reported as it is.
+  ADR 0015 has the rule and the variants.
 - **No random splits, no shuffling:** hours of one day share their weather and their prices, so a random split would
   leak them between training and test.
 

@@ -43,6 +43,28 @@ For each of the most recent complete months, the model is trained on every day b
 then retrained for the next. This matches a monthly retraining in production. Random splits would put hours of the
 same day, with the same weather and prices, on both sides.
 
+### Model selection on a validation window, then a final holdout once
+The 12 months of the first backtest (December 2025 to November 2026) are split in two:
+
+- **Validation, December 2025 to August 2026** (9 months, walk-forward as above). Every variant is compared here,
+  and only here.
+- **Holdout, September to November 2026** (3 months, walk-forward as above). It is run once, with the chosen
+  variant, after the choice; whatever it shows is reported, and nothing is changed because of it.
+
+The rule, fixed before any variant is run: the variant with the lowest validation MAE (all zones and hours) is
+chosen, unless it beats the simpler one by less than 1 %, in which case the simpler one is. Raw price is simpler
+than a residual target, and the step-2 features simpler than the new ones. The variants:
+
+- Target (a): the raw price (the first backtest's model).
+- Target (b): the price minus `price_mean_7d`. Target (c): the price minus `price_d1`. The model forecasts the
+  residual and the anchor is added back, so the trees forecast a change instead of a level they may never have
+  seen.
+- New features, each tried with every target: `d1_is_holiday` and `d7_is_holiday` (the anchor days, Sundays counted
+  as holidays) and Italy-wide lead-2 weather (the mean wind at 100 m and radiation of the seven zones) on every row.
+
+The holdout is not pristine: its months were in the first backtest's report, with target (a), and the variants were
+proposed after reading that report. It is unseen for every new variant, and no choice is made on it.
+
 ### MLflow on SQLite and SeaweedFS, UI on demand
 Runs go to a SQLite file in a Docker volume, artifacts to a SeaweedFS bucket, `mlflow`, with its own key, which
 cannot reach the lakehouse or the raw bucket. The training container writes both directly, so no MLflow server has to
