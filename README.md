@@ -35,7 +35,7 @@ streaming, the other containers peak at 4.75 GB during compaction and the Spark 
 (it is capped at 3.5 GB): about 7.6 GB together. The dashboard adds up to 0.4 GB (it is capped at 768 MB), and 10 GB
 leaves room for Docker and WSL themselves. A replay adds up to 2.8 GB more
 ([ADR 0010](docs/adr/0010-spark-streaming.md)).
-The images take about 6.5 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
+The images take about 7 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
 and silver, plus up to 10 GB of files that the meter models replaced and that go the next night
 ([ADR 0013](docs/adr/0013-silver-meter-readings.md)).
 
@@ -226,10 +226,12 @@ MLflow (SQLite on a volume, artifacts in the SeaweedFS bucket `mlflow`); the UI 
 about 0.45 GB while it runs. The backtest container peaks at about 0.6 GB.
 
 Results are given as skill, `1 - MAE_model / MAE_baseline`, because the forecasts derive from ENTSO-E data and stay
-local. Over the 12 months to November 2026, skill is **0.14 against the same hour yesterday** and **0.32 against the
-same hour last week**. Most of the gain over yesterday is on Mondays and Saturdays, where yesterday was a different
-kind of day; at night and over July the model is worse than yesterday's price. With no gas price, it follows changes
-in the price level late (ADR 0015).
+local. Variants were compared on December 2025 to August 2026 only; the winner, which forecasts the change from
+yesterday's price and also sees Italy-wide wind and sun, then ran once on a held-out September to November 2026.
+On the holdout, skill is **0.14 against the same hour yesterday** and **0.32 against the same hour last week**, no
+better than the first model: the 5 % gain found on validation came from the sunny months. Most of the gain over
+yesterday is on Mondays and Saturdays, when yesterday was a different kind of day; in the small hours the model is
+still worse than yesterday's price. With no gas price, it follows changes in the price level late (ADR 0015).
 
 ## Documentation
 - [Architecture](docs/architecture.md)

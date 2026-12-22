@@ -95,7 +95,11 @@ On the lakehouse of 22 December 2026 (2025-01-01 to 2026-12-22), in the `ml` con
 
 - Reading the sources takes 0.5 s and building the features of 721 delivery days 20 s; every feature is present in
   more than 99 % of the rows (the gaps are the first week and data not yet published).
-- The 12-month backtest takes 111 s and peaks at 612 MiB (capped at 1 GB). The MLflow UI idles at about 440 MiB.
+- The 12-month backtest takes 111 s and peaks at 612 MiB (capped at 1 GB); the comparison of six variants on the
+  validation window, 6 minutes; the holdout, 58 s and 549 MiB. The MLflow UI idles at about 440 MiB.
+
+First backtest (raw price, first features):
+
 - Skill over December 2025 to November 2026: **0.14 against yesterday, 0.32 against last week**. Against last week
   it is positive in every month, zone and hour. Against yesterday it is negative in July, at night (20:00 to 05:00)
   and on holidays; most of the gain comes on Mondays (0.47) and Saturdays (0.21), when yesterday was a different
@@ -107,12 +111,35 @@ On the lakehouse of 22 December 2026 (2025-01-01 to 2026-12-22), in the `ml` con
   before, which carry 42 % of the error. A gas price, the TSO load forecast and a target relative to recent prices
   are the first things to try.
 
+Chosen model (change from yesterday, new features), after the selection above:
+
+- **Holdout, September to November 2026, run once: skill 0.14 against yesterday, 0.32 against last week.** The
+  first model scored 0.15 and 0.32 on the same months: the chosen model's MAE is 0.5 % higher. The gain found on
+  validation did not hold on the holdout.
+- The gain is seasonal. Month by month, against the first model, the chosen model's MAE is 5 to 8 % lower from
+  February to August, and level or higher from September to January (up to 2 % higher in December and November).
+  The new features are about national wind and sun, which shape prices most in the sunny months; in autumn and
+  winter the price level moves with gas, and the forecast was biased low in every holdout month, as the first one
+  was. Nine validation months hold one spring and summer only, and choosing among six variants on them flatters the
+  winner a little.
+- On the holdout, against yesterday: positive in every zone (Sicily least) and every hour from 06:00 to 01:00,
+  still negative from 02:00 to 05:00; most of the gain on Mondays (0.42) and Saturdays (0.27), slightly below 0
+  from Wednesday to Friday; negative on the two holidays (both Sundays). Hours at zero price, 2 % of the rows, carry 8 %
+  of the error, and no better than yesterday's price; the 29 % of hours whose price moved most from the day before
+  carry 58 %.
+- National wind is now the second feature by gain (13 %), after `price_d1` (16 %); national radiation 7 %. The
+  lagged prices hold about 45 % of the gain, the calendar features about 27 % (the new lag-day flags 4 %), each
+  zone's own weather 6 % and its lagged load and renewable share 2 %.
+- The chosen variant stays the production model: the holdout is reported, not used to choose again. The next
+  variants (the TSO load forecast, a gas price) are judged on a validation window that includes autumn.
+
 ## Consequences
 - The backtest measures what the daily job can do, within the limits below.
 - The forecasts and backtest predictions are derived from ENTSO-E data: they stay in the local lakehouse and MLflow.
 - LightGBM, MLflow and `libgomp1` (which LightGBM needs) go only into the images that train or forecast: `ml` and
   `dagster`, about 0.45 GB more each, and the test image. The base image installs every other member (ADR 0001), so
-  the dashboard, simulator and Spark images stay as they were.
+  the dashboard, simulator and Spark images stay as they were. Since `ml` and `dagster` install it each, the images
+  take about 0.45 GB more in all than when it was in the base image.
 - `.env` needs a third SeaweedFS key, `ML_S3_ACCESS_KEY` and `ML_S3_SECRET_KEY`.
 - Known limits, stated rather than fixed now:
   - No gas price (TTF, PSV), the main driver of Italian prices; lagged prices capture it only in part and late.
