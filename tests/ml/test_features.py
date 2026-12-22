@@ -6,7 +6,10 @@ import pytest
 from eurogrid_ml.days import ROME, delivery_hours, issue_time
 from eurogrid_ml.features import (
     BASELINES,
+    CALENDAR,
     FEATURES,
+    LAG_DAYS,
+    NATIONAL_WEATHER,
     TARGET,
     WEATHER,
     ZONES,
@@ -64,6 +67,17 @@ def test_weather_is_the_forecast_for_the_hour_itself(sources: Sources) -> None:
         np.testing.assert_allclose(rows[name], expected)
 
 
+def test_national_weather_is_the_mean_of_the_zones(sources: Sources) -> None:
+    rows = features(sources, PLAIN_DAY)
+    for name, zonal in NATIONAL_WEATHER.items():
+        offset = 0.1 * (WEATHER.index(zonal) + 1)
+        expected = [
+            np.mean([value(zone, pd.DatetimeIndex([ts]), offset)[0] for zone in ZONES])
+            for ts in rows["ts_utc"]
+        ]
+        np.testing.assert_allclose(rows[name], expected)
+
+
 def test_actuals_come_from_two_and_seven_days_before(sources: Sources) -> None:
     rows = features(sources, PLAIN_DAY).set_index(["zone", "hour"])
     for lag in (2, 7):
@@ -80,6 +94,22 @@ def test_calendar() -> None:
     assert (rows["month"] == 4).all()
     assert (rows["holiday"] == 1).all()
     assert sorted(rows["hour"].unique()) == list(range(24))
+
+
+@pytest.mark.parametrize(
+    ("delivery", "d1", "d7"),
+    [
+        (date(2026, 6, 17), 0, 0),  # a Wednesday
+        (date(2026, 6, 15), 1, 0),  # a Monday: D-1 is a Sunday
+        (date(2026, 6, 14), 0, 1),  # a Sunday: D-7 is a Sunday
+        (date(2026, 4, 7), 1, 0),  # the day after Easter Monday
+        (date(2026, 6, 9), 0, 1),  # a Tuesday, a week after Republic Day
+    ],
+)
+def test_the_kind_of_day_of_the_lags(delivery: date, d1: int, d7: int) -> None:
+    rows = features(Sources.of(*frames()), delivery)
+    assert (rows["d1_is_holiday"] == d1).all()
+    assert (rows["d7_is_holiday"] == d7).all()
 
 
 def test_the_hour_skipped_on_the_23_hour_day_takes_the_hour_before(sources: Sources) -> None:
@@ -168,8 +198,6 @@ def test_the_leak_test_can_fail(sources: Sources, delivery: date) -> None:
     """Planting in the rows published before the issue time changes every lagged feature."""
     honest = features(sources, delivery)
     poisoned = features(planted(sources, delivery, "past"), delivery)
-    lagged = [
-        name for name in FEATURES if name not in ("zone", "hour", "weekday", "month", "holiday")
-    ]
+    lagged = [name for name in FEATURES if name not in ("zone", *CALENDAR, *LAG_DAYS)]
     for name in lagged:
         assert (honest[name] != poisoned[name]).all(), name

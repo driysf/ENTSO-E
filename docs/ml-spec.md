@@ -44,6 +44,8 @@ One row per zone and delivery hour. "Same hour" means the same Rome clock hour. 
 | | `price_mean_7d` | Mean of all hours of D-7 to D-1 |
 | Weather, lead 2 | `wind_speed_100m`, `wind_speed_100m_cubed`, `radiation`, `temperature` | The zone's forecast for the hour (ADR 0007: mean over the zone's points; the cube is the mean of cubes, as power follows it) |
 | Lagged actuals | `load_d2`, `load_d7`, `renewable_share_d2`, `renewable_share_d7` | Same hour on D-2 and D-7; actual load arrives a day late |
+| Kind of lag day | `d1_is_holiday`, `d7_is_holiday` | D-1 and D-7 are a holiday or a Sunday: their prices are then not those of a working day |
+| National weather, lead 2 | `italy_wind_speed_100m`, `italy_radiation` | The mean of the seven zones' forecasts for the hour, on every zone's row: the zones are coupled |
 
 A feature that the data does not have (a gap, or D-7 in the first week) is missing, not filled: LightGBM handles
 missing values. The target is never filled.
@@ -55,6 +57,13 @@ missing values. The target is never filled.
 Both are as-of: they are features, so they obey the same rules. They are the bar: a model that does not beat the
 naive forecasts is not worth running.
 
+## Target variants
+The model forecasts either the price itself (`raw`), or its difference from an anchor that is added back: the
+7-day mean (`vs_mean_7d`) or yesterday's price at the same hour (`vs_d1`). Trees cannot forecast a level outside
+the prices they were trained on; the change from an anchor they may have seen. Without its anchor (a gap in the
+prices) a residual variant has no forecast. Each target is tried with the first backtest's features and with all of
+the above; the validation window chooses (ADR 0015).
+
 ## Model
 One LightGBM regressor for all zones, with the zone as a categorical feature. The zones are coupled (most hours,
 several share a price), so a shared model learns the common shape from seven times the data and the zone splits
@@ -62,7 +71,8 @@ learn the differences. The objective is L1, because MAE is the headline metric a
 spikes. Hyperparameters are fixed in code, chosen before the backtest and not tuned on test months.
 
 ## Validation: walk-forward, month by month
-- **Test months:** the most recent complete months (12 by default).
+- **Test months:** the validation window (December 2025 to August 2026), or once, the holdout (September to
+  November 2026).
 - **For each test month M:** train on every delivery day before M (an expanding window), then forecast every day of
   M. The model is retrained each month. On the first issue time of M (the last day before M, at 10:00), the prices
   of every training day are already published, so this is what the daily job could have done.
@@ -76,7 +86,10 @@ spikes. Hyperparameters are fixed in code, chosen before the backtest and not tu
 - **MAE** and **RMSE**, in EUR/MWh, over every zone and hour of the test months, for the model and both baselines.
 - **Skill** against a baseline: `1 - MAE_model / MAE_baseline`. Above 0 the model beats the baseline; 0.2 means 20 %
   less error.
-- Broken down by zone, by Rome hour of day and by test month.
+- The **bias** of the model, the mean of forecast minus price: below 0 it forecasts too low.
+- Broken down by zone, by Rome hour of day, by weekday and by test month, and on the hard hours: holidays, hours at
+  zero price (at most 1 EUR/MWh) and big moves (the price moved more than 30 EUR/MWh from the same hour of D-1),
+  with each one's share of the model's total error.
 - **No MAPE:** prices can be 0 (and are, in sunny spring hours), so percentage errors are undefined or explode.
 
 ## Tracking

@@ -1,10 +1,44 @@
 """One LightGBM model for every zone, the zone a categorical feature (ADR 0015)."""
 
+from dataclasses import dataclass
+
 import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from eurogrid_ml.features import CATEGORICAL, FEATURES, TARGET, ZONE_TYPE
+from eurogrid_ml.features import CATEGORICAL, FEATURES, FIRST_FEATURES, TARGET, ZONE_TYPE
+
+# What the model forecasts: the price itself, or its difference from an anchor, a feature that is
+# added back. Trees cannot forecast a level they have not seen; a difference they may have.
+ANCHORS: dict[str, str | None] = {"raw": None, "vs_mean_7d": "price_mean_7d", "vs_d1": "price_d1"}
+
+
+@dataclass(frozen=True)
+class Variant:
+    """A target and the features to forecast it from."""
+
+    target: str = "raw"
+    features: tuple[str, ...] = FEATURES
+
+    def __post_init__(self) -> None:
+        if self.target not in ANCHORS:
+            raise ValueError(f"unknown target {self.target!r}, not one of {sorted(ANCHORS)}")
+
+    @property
+    def anchor(self) -> str | None:
+        return ANCHORS[self.target]
+
+    @property
+    def name(self) -> str:
+        return self.target if self.features == FEATURES else f"{self.target}, first features"
+
+
+# Every variant compared on the validation window (ADR 0015).
+VARIANTS = tuple(
+    Variant(target, features) for features in (FIRST_FEATURES, FEATURES) for target in ANCHORS
+)
+# The one the validation window chose, and the only one the holdout runs.
+CHOSEN = Variant("raw")
 
 # Fixed before the backtest, not tuned on its test months. L1, because MAE is the headline metric
 # and price spikes would pull an L2 fit.
@@ -25,16 +59,20 @@ PARAMS: dict[str, str | int | float | bool] = {
 ROUNDS = 800
 
 
-def train(rows: pd.DataFrame, rounds: int = ROUNDS) -> lgb.Booster:
-    """A model trained on every row with a known target."""
+def train(rows: pd.DataFrame, variant: Variant = CHOSEN, rounds: int = ROUNDS) -> lgb.Booster:
+    """A model trained on every row with a known target (and anchor)."""
     known = rows[rows[TARGET].notna()]
-    data = lgb.Dataset(_matrix(known), label=known[TARGET], categorical_feature=list(CATEGORICAL))
+    if variant.anchor:
+        known = known[known[variant.anchor].notna()]
+    label = known[TARGET] - _anchor(known, variant)
+    data = lgb.Dataset(_matrix(known, variant), label=label, categorical_feature=list(CATEGORICAL))
     return lgb.train(PARAMS, data, num_boost_round=rounds)
 
 
-def predict(model: lgb.Booster, rows: pd.DataFrame) -> np.ndarray:
-    """The forecast for each row."""
-    forecast: np.ndarray = np.asarray(model.predict(_matrix(rows)), dtype=float)
+def predict(model: lgb.Booster, rows: pd.DataFrame, variant: Variant = CHOSEN) -> np.ndarray:
+    """The forecast for each row: missing where the variant's anchor is."""
+    output = np.asarray(model.predict(_matrix(rows, variant)), dtype=float)
+    forecast: np.ndarray = output + _anchor(rows, variant)
     return forecast
 
 
@@ -45,6 +83,14 @@ def importance(model: lgb.Booster) -> pd.DataFrame:
     return frame.sort_values("gain", ascending=False).rename_axis("feature").reset_index()
 
 
-def _matrix(rows: pd.DataFrame) -> pd.DataFrame:
+def _anchor(rows: pd.DataFrame, variant: Variant) -> np.ndarray:
+    """What the model's output is added to: 0 for the raw price."""
+    if variant.anchor is None:
+        return np.zeros(len(rows))
+    values: np.ndarray = rows[variant.anchor].to_numpy(dtype=float)
+    return values
+
+
+def _matrix(rows: pd.DataFrame, variant: Variant) -> pd.DataFrame:
     """The features, the zone with its fixed categories, so that its codes never change."""
-    return rows[list(FEATURES)].assign(zone=rows["zone"].astype(ZONE_TYPE))
+    return rows[list(variant.features)].assign(zone=rows["zone"].astype(ZONE_TYPE))

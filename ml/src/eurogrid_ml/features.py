@@ -40,7 +40,12 @@ MEAN_DAYS = 7
 WEATHER = ("wind_speed_100m", "wind_speed_100m_cubed", "radiation", "temperature")
 ACTUALS = ("load", "renewable_share")
 CALENDAR = ("hour", "weekday", "month", "holiday")
-FEATURES = (
+# The kind of day each price lag comes from: a holiday or a Sunday prices unlike a working day.
+LAG_DAYS = ("d1_is_holiday", "d7_is_holiday")
+# Each zone's price moves with the weather of all of Italy: the mean of the seven zones' forecasts.
+NATIONAL_WEATHER = {"italy_wind_speed_100m": "wind_speed_100m", "italy_radiation": "radiation"}
+# The features of the first backtest (ADR 0015).
+FIRST_FEATURES = (
     "zone",
     *CALENDAR,
     *(f"price_d{lag}" for lag in PRICE_LAGS),
@@ -48,6 +53,7 @@ FEATURES = (
     *WEATHER,
     *(f"{name}_d{lag}" for name in ACTUALS for lag in ACTUAL_LAGS),
 )
+FEATURES = (*FIRST_FEATURES, *LAG_DAYS, *NATIONAL_WEATHER)
 CATEGORICAL = ("zone",)
 # The naive forecasts, which are features too, so they obey the same rules.
 BASELINES = {"yesterday": "price_d1", "last_week": "price_d7"}
@@ -56,6 +62,7 @@ KEYS = ("zone", "ts_utc")
 # The furthest back any feature looks, with a day to spare for the time zone.
 LOOKBACK = timedelta(days=max(*PRICE_LAGS, *ACTUAL_LAGS, MEAN_DAYS) + 1)
 SHORT_DAY_HOURS = 23
+SUNDAY = 6
 SKIPPED_HOUR = 2  # the Rome clock jumps from 02:00 to 03:00 on the 23-hour day
 
 
@@ -117,6 +124,9 @@ def features(sources: Sources, delivery: date) -> pd.DataFrame:
 
     weather = sources.weather.seen(issue, start, end)
     rows = rows.merge(weather[[*KEYS, *WEATHER]], on=list(KEYS), how="left")
+    national = weather.groupby("ts_utc")[list(NATIONAL_WEATHER.values())].mean()
+    national.columns = list(NATIONAL_WEATHER)
+    rows = rows.merge(national, left_on="ts_utc", right_index=True, how="left")
 
     actuals = sources.actuals.seen(issue, start, end)
     for name in ACTUALS:
@@ -147,7 +157,14 @@ def _skeleton(delivery: date, issue: datetime) -> pd.DataFrame:
     rows["weekday"] = delivery.weekday()
     rows["month"] = delivery.month
     rows["holiday"] = int(is_holiday(delivery))
+    for name, lag in zip(LAG_DAYS, (1, 7), strict=True):
+        rows[name] = int(_is_day_off(delivery - timedelta(days=lag)))
     return rows
+
+
+def _is_day_off(day: date) -> bool:
+    """A holiday or a Sunday."""
+    return is_holiday(day) or day.weekday() == SUNDAY
 
 
 def _by_clock_hour(frame: pd.DataFrame, column: str) -> pd.Series:

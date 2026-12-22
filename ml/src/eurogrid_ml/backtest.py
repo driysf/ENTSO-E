@@ -1,8 +1,12 @@
 """Walk-forward backtest: before each test month, retrain on every day before it (docs/ml-spec.md).
 
-    python -m eurogrid_ml.backtest --months 12
+    python -m eurogrid_ml.backtest --window validation [--target vs_d1] [--first-features]
+    python -m eurogrid_ml.backtest --compare
+    python -m eurogrid_ml.backtest --window holdout
 
-runs it on the lakehouse and tracks it in MLflow: one run, with a nested run per test month.
+runs it on the lakehouse and tracks it in MLflow: one run per variant, with a nested run per test
+month. Variants are compared on the validation window only; the holdout runs the chosen one
+(ADR 0015).
 """
 
 import argparse
@@ -19,12 +23,17 @@ import pandas as pd
 
 from eurogrid_ml import lakehouse, model
 from eurogrid_ml.days import ISSUE_TIME, ROME
-from eurogrid_ml.features import FEATURES, TARGET, Sources, dataset
-from eurogrid_ml.metrics import FORECAST, score
+from eurogrid_ml.features import FEATURES, FIRST_FEATURES, TARGET, Sources, dataset
+from eurogrid_ml.metrics import FORECAST, score, slices
+from eurogrid_ml.model import Variant
 
 EXPERIMENT = "day-ahead-price"
 ARTIFACT_ROOT = "s3://mlflow"
-MONTHS = 12
+# Fixed before the variants were run (ADR 0015): choose on the first, then run the second once.
+WINDOWS = {
+    "validation": pd.period_range("2025-12", "2026-08", freq="M"),
+    "holdout": pd.period_range("2026-09", "2026-11", freq="M"),
+}
 TOP_FEATURES = 10
 
 
@@ -62,6 +71,14 @@ def test_months(rows: pd.DataFrame, count: int) -> list[pd.Period]:
     return [last_complete - back for back in reversed(range(count))]
 
 
+def window(rows: pd.DataFrame, name: str) -> list[pd.Period]:
+    """The months of a named window, which must all be complete in `rows`."""
+    months = list(WINDOWS[name])
+    if months[-1] > test_months(rows, 1)[0]:
+        raise ValueError(f"the {name} window ends in {months[-1]}, after the last complete month")
+    return months
+
+
 def folds(rows: pd.DataFrame, months: list[pd.Period]) -> Iterator[Fold]:
     """For each month, the rows before it to train on, and its own rows to test on."""
     known = rows[rows[TARGET].notna()]
@@ -75,14 +92,15 @@ def folds(rows: pd.DataFrame, months: list[pd.Period]) -> Iterator[Fold]:
 def run(
     rows: pd.DataFrame,
     months: list[pd.Period],
+    variant: Variant = model.CHOSEN,
     rounds: int = model.ROUNDS,
     on_fold: OnFold | None = None,
 ) -> Result:
     """Train before each month and forecast it; `on_fold` sees each model and its forecasts."""
     predictions, importance = [], []
     for fold in folds(rows, months):
-        booster = model.train(fold.train, rounds)
-        forecast = fold.test.assign(**{FORECAST: model.predict(booster, fold.test)})
+        booster = model.train(fold.train, variant, rounds)
+        forecast = fold.test.assign(**{FORECAST: model.predict(booster, fold.test, variant)})
         forecast["month"] = str(fold.month)
         predictions.append(forecast)
         importance.append(model.importance(booster).assign(month=str(fold.month)))
@@ -100,13 +118,16 @@ def mean_importance(result: Result) -> pd.DataFrame:
 
 
 def report(result: Result) -> str:
-    """The backtest as Markdown tables: overall, by month, zone and hour, and the top features."""
+    """The backtest as Markdown tables: overall, by month, zone, hour and weekday, the hardest
+    hours, and the top features."""
     predictions = result.predictions
     sections = {
         "Overall": score(predictions),
         "By test month": score(predictions, "month"),
         "By zone": score(predictions, "zone"),
         "By hour of the day (Rome)": score(predictions, "hour"),
+        "By weekday (0 = Monday)": score(predictions, "weekday"),
+        "Hard hours": slices(predictions),
     }
     parts = [f"## {title}\n\n{_table(table)}" for title, table in sections.items()]
     top = mean_importance(result).head(TOP_FEATURES)
@@ -116,29 +137,36 @@ def report(result: Result) -> str:
 
 def track(
     rows: pd.DataFrame,
-    months: list[pd.Period],
+    window_name: str,
+    variant: Variant = model.CHOSEN,
     rounds: int = model.ROUNDS,
     artifact_root: str = ARTIFACT_ROOT,
 ) -> Result:
-    """Run the backtest as one MLflow run, with a nested run per test month."""
+    """Run the backtest of a window as one MLflow run, with a nested run per test month."""
+    months = window(rows, window_name)
     mlflow.set_experiment(experiment_id=experiment(artifact_root))  # for the nested runs too
-    with mlflow.start_run(run_name=_run_name()):
+    with mlflow.start_run(run_name=f"{window_name} {variant.name} {_now()}"):
+        mlflow.set_tags({"window": window_name, "variant": variant.name})
         mlflow.log_params(
             {
+                "window": window_name,
                 "test_months": f"{months[0]} to {months[-1]}",
                 "issue_time": f"D-1 {ISSUE_TIME:%H:%M} Rome",
-                "features": ",".join(FEATURES),
+                "target": variant.target,
+                "anchor": str(variant.anchor),
+                "features": ",".join(variant.features),
                 "rounds": rounds,
                 "data_until": str(rows.loc[rows[TARGET].notna(), "delivery_date"].max().date()),
                 **{f"lgb_{name}": value for name, value in model.PARAMS.items()},
             }
         )
-        result = run(rows, months, rounds, on_fold=_log_fold)
+        result = run(rows, months, variant, rounds, on_fold=_log_fold)
         mlflow.log_metrics(_metrics(result.predictions))
         mlflow.log_text(report(result), "report.md")
         mlflow.log_text(mean_importance(result).to_csv(index=False), "importance.csv")
-        for by in ("month", "zone", "hour"):
+        for by in ("month", "zone", "hour", "weekday"):
             mlflow.log_text(score(result.predictions, by).to_csv(), f"scores_by_{by}.csv")
+        mlflow.log_text(slices(result.predictions).to_csv(), "scores_of_hard_hours.csv")
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "predictions.parquet"
             result.predictions.to_parquet(path, index=False)
@@ -177,14 +205,23 @@ def _metrics(predictions: pd.DataFrame) -> dict[str, float]:
     return {name: float(value) for name, value in score(predictions).iloc[0].items()}
 
 
-def _run_name() -> str:
-    return f"backtest {datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
+def _now() -> str:
+    return f"{datetime.now(UTC):%Y-%m-%d %H:%M} UTC"
+
+
+def comparison(results: dict[str, Result]) -> pd.DataFrame:
+    """One row of overall scores per variant."""
+    table = pd.concat([score(result.predictions) for result in results.values()])
+    return table.set_axis(list(results)).rename_axis("variant")
 
 
 def _table(table: pd.DataFrame) -> str:
-    """The MAEs, skills and the model's RMSE: the baselines' RMSEs are in the CSV files."""
-    columns = [c for c in table.columns if c.startswith(("mae_", "skill_"))] + ["rmse_model"]
-    return markdown(table[columns])
+    """The MAEs, skills, and the model's RMSE and bias: the baselines' RMSEs are in the CSVs."""
+    columns = [c for c in table.columns if c.startswith(("mae_", "skill_"))]
+    columns += ["rmse_model", "bias_model"]
+    if "share_of_error" in table.columns:
+        columns.append("share_of_error")
+    return markdown(table[["n", *columns]])
 
 
 def markdown(table: pd.DataFrame) -> str:
@@ -199,13 +236,27 @@ def markdown(table: pd.DataFrame) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--months", type=int, default=MONTHS, help="test months (12)")
+    parser.add_argument("--window", choices=sorted(WINDOWS), default="validation")
+    parser.add_argument("--target", choices=sorted(model.ANCHORS), default=model.CHOSEN.target)
+    parser.add_argument("--first-features", action="store_true", help="the first backtest's")
+    parser.add_argument("--compare", action="store_true", help="every variant, on validation")
     parser.add_argument("--rounds", type=int, default=model.ROUNDS, help="boosting rounds")
     args = parser.parse_args(argv)
+    variant = Variant(args.target, FIRST_FEATURES if args.first_features else FEATURES)
+    if args.compare and args.window != "validation":
+        parser.error("variants are compared on the validation window only")
+    if args.window == "holdout" and variant != model.CHOSEN:
+        parser.error("the holdout runs only the chosen variant, model.CHOSEN")
     sources = lakehouse.sources(lakehouse.connect())
     rows = dataset(sources, delivery_days(sources))
-    result = track(rows, test_months(rows, args.months), args.rounds)
-    print(report(result))
+    if not args.compare:
+        print(report(track(rows, args.window, variant, args.rounds)))
+        return
+    results = {}
+    for each in model.VARIANTS:
+        results[each.name] = track(rows, "validation", each, args.rounds)
+        print(f"# {each.name}\n\n{report(results[each.name])}")
+    print(f"# Validation, every variant\n\n{_table(comparison(results))}")
 
 
 if __name__ == "__main__":

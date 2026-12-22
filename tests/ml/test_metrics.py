@@ -2,7 +2,7 @@ import math
 
 import pandas as pd
 import pytest
-from eurogrid_ml.metrics import score
+from eurogrid_ml.metrics import score, slices
 
 
 def frame() -> pd.DataFrame:
@@ -39,3 +39,17 @@ def test_rows_without_a_baseline_are_not_scored() -> None:
     rows = frame()
     rows.loc[0, "price_d7"] = None
     assert score(rows).iloc[0]["n"] == 3
+
+
+def test_bias_is_the_mean_signed_error() -> None:
+    rows = frame().assign(forecast=[12.0, 1.0, 21.0, 32.0])  # errors +2, +1, +1, +2
+    assert score(rows).iloc[0]["bias_model"] == pytest.approx(1.5)
+
+
+def test_the_hard_hours() -> None:
+    # Errors of the model 2, 1, 0, 3; the third price moved 40 from the day before.
+    rows = frame().assign(holiday=[1, 0, 0, 0], price_d1=[14.0, 4.0, 60.0, 30.0])
+    table = slices(rows)
+    assert list(table["n"]) == [4, 1, 1, 1]
+    assert list(table["mae_model"]) == pytest.approx([1.5, 2.0, 1.0, 0.0])
+    assert list(table["share_of_error"]) == pytest.approx([1.0, 2 / 6, 1 / 6, 0.0])

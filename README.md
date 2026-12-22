@@ -215,7 +215,8 @@ auction. Every input must have been published by then: an as-of feature builder 
 plants values in the future to prove it ([spec](docs/ml-spec.md), [ADR 0015](docs/adr/0015-day-ahead-price-forecast.md)).
 
 ```bash
-make backtest            # walk-forward backtest over the last 12 months (MONTHS=12), about 2 minutes
+make backtest            # walk-forward backtest of the chosen model on the validation window, about 2 minutes
+make backtest-compare    # every variant on the validation window, about 10 minutes
 make mlflow              # the MLflow UI on http://127.0.0.1:5000, to browse the runs
 make mlflow-down         # stop it; runs and artifacts are kept
 ```

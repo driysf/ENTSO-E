@@ -9,6 +9,8 @@ import pandas as pd
 from eurogrid_ml.features import BASELINES, TARGET
 
 FORECAST = "forecast"
+ZERO_PRICE = 1.0  # EUR/MWh: an hour at or below it is a zero-price hour
+BIG_MOVE = 30.0  # EUR/MWh: an hour whose price moved more than this from the day before
 
 
 def scored(frame: pd.DataFrame) -> pd.DataFrame:
@@ -28,12 +30,30 @@ def score(frame: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
     return table.rename_axis(by or "rows")
 
 
+def slices(frame: pd.DataFrame) -> pd.DataFrame:
+    """The scores of the hours where forecasts fail most, next to all hours."""
+    rows = scored(frame)
+    parts = {
+        "all hours": rows,
+        "holidays": rows[rows["holiday"] == 1],
+        f"zero-price hours (<= {ZERO_PRICE:g})": rows[rows[TARGET] <= ZERO_PRICE],
+        f"big moves (> {BIG_MOVE:g} from D-1)": rows[
+            (rows[TARGET] - rows[BASELINES["yesterday"]]).abs() > BIG_MOVE
+        ],
+    }
+    table = pd.DataFrame([_score(part) for part in parts.values()], index=list(parts))
+    error = table["n"] * table["mae_model"]
+    table["share_of_error"] = error / error.iloc[0]
+    return table.rename_axis("slice")
+
+
 def _score(rows: pd.DataFrame) -> dict[str, float]:
-    result = {"n": float(len(rows))}
+    result = {"n": float(len(rows)), "bias_model": float((rows[FORECAST] - rows[TARGET]).mean())}
     for name, column in {"model": FORECAST, **BASELINES}.items():
         error = rows[column] - rows[TARGET]
         result[f"mae_{name}"] = float(error.abs().mean())
         result[f"rmse_{name}"] = float(np.sqrt((error**2).mean()))
     for name in BASELINES:
-        result[f"skill_{name}"] = 1 - result["mae_model"] / result[f"mae_{name}"]
+        baseline = result[f"mae_{name}"]  # 0 only in a slice where the baseline is always right
+        result[f"skill_{name}"] = 1 - result["mae_model"] / baseline if baseline else float("nan")
     return result
