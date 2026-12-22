@@ -133,7 +133,9 @@ First backtest (raw price, first features):
   are the first things to try.
 
 In Dagster (22 December 2026): the first retraining took 68 s, and the code server's container peaked at 1.5 GiB while
-it ran in it (0.3 GiB idle). A daily forecast takes 17 s.
+it ran in it. A daily forecast takes 17 s; the first evaluation ran two minutes after the prices reached gold. The code
+server idles at 0.37 GiB, 0.05 GiB more than before the forecast, because MLflow and LightGBM are imported only by the
+runs that use them (importing them with the definitions cost 0.12 GiB).
 
 Chosen model (change from yesterday, new features), after the selection above:
 

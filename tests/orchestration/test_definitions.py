@@ -1,3 +1,6 @@
+import subprocess
+import sys
+
 from dagster import DefaultScheduleStatus, Definitions
 from eurogrid_orchestration.definitions import defs
 
@@ -27,3 +30,15 @@ def test_meter_readings_are_compacted_after_each_meter_tick_while_the_stream_run
         DefaultScheduleStatus.STOPPED,
     )
     assert defs.resolve_schedule_def("build_meter_models_schedule").cron_schedule == "25 */6 * * *"
+
+
+def test_loading_the_definitions_does_not_import_mlflow_or_lightgbm() -> None:
+    """The code server stays about 120 MiB lighter: only the forecast's runs import them."""
+    code = (
+        "import sys, eurogrid_orchestration.definitions; "
+        "print(sorted(m for m in ('mlflow', 'lightgbm') if m in sys.modules))"
+    )
+    output = subprocess.run(  # noqa: S603 - our own interpreter and code
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    ).stdout
+    assert output.strip() == "[]"

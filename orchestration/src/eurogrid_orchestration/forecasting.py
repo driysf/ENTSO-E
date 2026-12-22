@@ -7,7 +7,8 @@
   champion only if it is no worse than the current one on the month just ended.
 
 Partitions are delivery days (Rome), on UTC daily partitions so that they map onto the UTC days of
-`gold/zone_hourly`: delivery day D spans the UTC days D-1 and D.
+`gold/zone_hourly`: delivery day D spans the UTC days D-1 and D. MLflow and LightGBM are imported
+by the runs that use them, not when the code server loads the definitions (about 120 MiB).
 """
 
 from collections.abc import Mapping
@@ -40,8 +41,6 @@ from dagster import (
     define_asset_job,
     schedule,
 )
-from eurogrid_ml import registry
-from eurogrid_ml.backtest import delivery_days
 from eurogrid_ml.days import ROME, day_start
 from eurogrid_ml.features import Sources, dataset
 from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill
@@ -154,6 +153,9 @@ EVALUATION_TABLE = GoldTable(
     kinds={"python", "lightgbm", "mlflow"},
 )
 def price_model(context: AssetExecutionContext) -> MaterializeResult[None]:
+    from eurogrid_ml import registry  # see the docstring
+    from eurogrid_ml.backtest import delivery_days
+
     sources = context.resources.forecast_inputs.sources()
     rows = dataset(sources, delivery_days(sources))
     decision = registry.retrain(rows, _now().astimezone(ROME).date())
@@ -189,6 +191,8 @@ def price_model(context: AssetExecutionContext) -> MaterializeResult[None]:
     kinds={"python", "iceberg"},
 )
 def price_forecast(context: AssetExecutionContext) -> MaterializeResult[None]:
+    from eurogrid_ml import registry  # see the docstring
+
     delivery = date.fromisoformat(context.partition_key)
     champion = registry.champion()
     if champion is None:
