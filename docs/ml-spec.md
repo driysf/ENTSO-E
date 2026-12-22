@@ -26,6 +26,7 @@ constants in `eurogrid_ml.availability`, and the feature builder filters on them
 | Day-ahead prices (`zone_hourly`) | an hour of Rome day X | X-1, 16:00 UTC | Published at about 14:00 UTC; fetched at 15:30 UTC | All of D-1 |
 | Actual load, generation (`zone_hourly`) | an hour of UTC day X | X+1, 07:00 UTC | Fetched at 06:00 and 06:15 UTC for the UTC day before | All of D-2 (Rome), and the hour or two of D-1 that fall in UTC day D-2 |
 | Weather forecast, lead 2 (`weather_forecast_hourly`) | an hour of UTC day X | X-1, 07:00 UTC | The run of two days before the hour; fetched at 06:45 UTC for up to tomorrow | All of D |
+| TSO day-ahead load forecast (`load_forecast_hourly`), challenger only | an hour of Rome day X | When it arrived, if before X began; otherwise (the backfilled history) X-1 at the issue time | Due by 10:00 CET on X-1; fetched every half hour until it is in, keeping the first arrival (ADR 0016) | All of D, if it arrived by then |
 | Observed weather, ERA5 | | about 6 days late | (ADR 0005) | Not used: forecasts only |
 
 Rome day D-2 ends by 22:00 UTC of D-2, so it is in the UTC day that arrives at 07:00 UTC on D-1: an hour before the
@@ -45,6 +46,7 @@ One row per zone and delivery hour. "Same hour" means the same Rome clock hour. 
 | Weather, lead 2 | `wind_speed_100m`, `wind_speed_100m_cubed`, `radiation`, `temperature` | The zone's forecast for the hour (ADR 0007: mean over the zone's points; the cube is the mean of cubes, as power follows it) |
 | Lagged actuals | `load_d2`, `load_d7`, `renewable_share_d2`, `renewable_share_d7` | Same hour on D-2 and D-7; actual load arrives a day late |
 | Kind of lag day | `d1_is_holiday`, `d7_is_holiday` | D-1 and D-7 are a holiday or a Sunday: their prices are then not those of a working day |
+| Load forecast (challenger) | `load_forecast`, `italy_load_forecast` | The TSO's forecast for the zone's hour, and the sum of the seven zones (missing unless all seven are in) |
 | National weather, lead 2 | `italy_wind_speed_100m`, `italy_radiation` | The mean of the seven zones' forecasts for the hour, on every zone's row: the zones are coupled |
 
 A feature that the data does not have (a gap, or D-7 in the first week) is missing, not filled: LightGBM handles
@@ -112,6 +114,10 @@ SeaweedFS bucket `mlflow`; its UI is an on-demand container (`make mlflow`), not
   both see M for the first time. A new version, the candidate's recipe refit on every day up to the end of M, is
   registered either way, and takes the `champion` alias only if the candidate's MAE on M is no worse than the
   champion's. A second run in the same month changes nothing.
+- **Challenger** (ADR 0016): a second model, the production variant plus the load forecast, is refit monthly with
+  the `challenger` alias and forecasts every day next to the champion, in `challenger_version` and
+  `challenger_forecast_eur_mwh`. The check `challenger_vs_champion` reports both MAEs over the last 28 live days; after
+  28 days a challenger at least 1 % better becomes the chosen variant, and the monthly gate then decides the alias.
 - **The live forecasts are the fresh test set.** From the first live day (23 December 2026) on, they are scored on
   months that no choice has seen. Future changes, such as the TSO load forecast (A65) or a gas price, are judged on
   those new months, not on the validation window or the holdout again.

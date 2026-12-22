@@ -217,6 +217,7 @@ plants values in the future to prove it ([spec](docs/ml-spec.md), [ADR 0015](doc
 ```bash
 make backtest            # walk-forward backtest of the chosen model on the validation window, about 2 minutes
 make backtest-compare    # every variant on the validation window, about 10 minutes
+make backtest-challenger # a first look at the challenger, which the live days decide
 make mlflow              # the MLflow UI on http://127.0.0.1:5000, to browse the runs
 make mlflow-down         # stop it; runs and artifacts are kept
 make retrain             # train and register the model now; the first run makes the "champion"
@@ -227,6 +228,10 @@ In production, Dagster forecasts tomorrow at 10:00 Rome time with the champion o
 `gold.price_forecast_evaluation` scores it, and a check warns by email when the skill against last week, over 14 days,
 drops below 0. On the first of each month a retraining registers a new version, which becomes the champion only if it
 is no worse on the month just ended. Until `make retrain` has made the first champion, the daily forecast fails.
+
+A challenger, which also sees the TSO's day-ahead load forecast, forecasts every day next to the champion. The live
+days decide: after 28 of them, it replaces the chosen model only if its error is at least 1 % lower, and the monthly
+gate still has to pass it ([ADR 0016](docs/adr/0016-load-forecast-challenger.md)).
 
 One LightGBM model covers every zone. Before each test month it is retrained on every day before it. Runs go to
 MLflow (SQLite on a volume, artifacts in the SeaweedFS bucket `mlflow`); the UI is not part of `make up`, and uses
@@ -252,7 +257,8 @@ still worse than yesterday's price. With no gas price, it follows changes in the
   [quality checks and alerting](docs/adr/0012-quality-and-alerting.md),
   [silver meter readings](docs/adr/0013-silver-meter-readings.md),
   [local dashboard](docs/adr/0014-local-dashboard.md),
-  [day-ahead price forecast](docs/adr/0015-day-ahead-price-forecast.md) ([spec](docs/ml-spec.md))
+  [day-ahead price forecast](docs/adr/0015-day-ahead-price-forecast.md) ([spec](docs/ml-spec.md)),
+  [load forecast challenger](docs/adr/0016-load-forecast-challenger.md)
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,

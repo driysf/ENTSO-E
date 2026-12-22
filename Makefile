@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots backtest backtest-compare mlflow mlflow-down retrain up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots backtest backtest-compare backtest-challenger mlflow mlflow-down retrain up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -99,6 +99,10 @@ backtest: up ## Walk-forward backtest of the chosen price forecast on WINDOW (va
 backtest-compare: up ## Backtest every variant of the price forecast on the validation window, in MLflow
 	$(COMPOSE) build ml
 	$(COMPOSE) run --rm ml python -m eurogrid_ml.backtest --compare
+
+backtest-challenger: up ## First look at the challenger on the validation window; the live days decide (ADR 0016)
+	$(COMPOSE) build ml
+	$(COMPOSE) run --rm ml python -m eurogrid_ml.backtest --challenger
 
 mlflow: up ## Start the MLflow UI on http://127.0.0.1:5000
 	$(COMPOSE) --profile mlflow up --detach --build --wait mlflow
