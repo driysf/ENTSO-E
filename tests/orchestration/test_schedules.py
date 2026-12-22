@@ -155,7 +155,7 @@ def test_the_load_forecast_is_fetched_until_tomorrow_is_complete(
     catalog: Catalog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     schedule = defs.resolve_schedule_def("load_forecast_until_it_arrives")
-    assert schedule.cron_schedule == "*/30 5-13 * * *"
+    assert schedule.cron_schedule == ["*/30 5-13 * * *", "50 7,8 * * *"]
 
     (request,) = load_forecast_tick(catalog, monkeypatch).run_requests  # nothing yet
     assert (request.tags[RANGE_START_TAG], request.tags[RANGE_END_TAG]) == (

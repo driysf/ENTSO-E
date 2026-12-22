@@ -230,8 +230,9 @@ drops below 0. On the first of each month a retraining registers a new version, 
 is no worse on the month just ended. Until `make retrain` has made the first champion, the daily forecast fails.
 
 A challenger, which also sees the TSO's day-ahead load forecast, forecasts every day next to the champion. The live
-days decide: after 28 of them, it replaces the chosen model only if its error is at least 1 % lower, and the monthly
-gate still has to pass it ([ADR 0016](docs/adr/0016-load-forecast-challenger.md)).
+days decide: after 28 of them from 7 January, holidays left out, it replaces the chosen model only if its error is at
+least 1 % lower and a Diebold-Mariano test agrees (p < 0.10). On a day the load forecast is late it uses the
+champion's forecast, and the monthly gate still has to pass it ([ADR 0016](docs/adr/0016-load-forecast-challenger.md)).
 
 One LightGBM model covers every zone. Before each test month it is retrained on every day before it. Runs go to
 MLflow (SQLite on a volume, artifacts in the SeaweedFS bucket `mlflow`); the UI is not part of `make up`, and uses

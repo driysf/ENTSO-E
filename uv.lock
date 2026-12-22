@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = "==3.12.*"
 resolution-markers = [
     "sys_platform == 'win32'",
@@ -941,6 +941,7 @@ dependencies = [
     { name = "mlflow" },
     { name = "pandas" },
     { name = "pyarrow" },
+    { name = "scipy" },
 ]
 
 [package.metadata]
@@ -951,6 +952,7 @@ requires-dist = [
     { name = "mlflow", specifier = ">=3.19" },
     { name = "pandas", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=26" },
+    { name = "scipy", specifier = ">=1.18" },
 ]
 
 [[package]]

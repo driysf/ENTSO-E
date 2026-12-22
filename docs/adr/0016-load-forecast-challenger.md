@@ -22,8 +22,9 @@ A new dataset, `LOAD_FORECAST`, lands under `A65_A01`, apart from the actual loa
 the new time. `silver.load_forecast_hourly` averages complete hours and keeps the latest first arrival as
 `arrived_at`.
 
-A schedule fetches today and tomorrow (UTC) every half hour from 05:00 to 13:30 UTC, until every zone has every
-quarter-hour of tomorrow's Rome day, and then skips. Tomorrow's Rome day starts at 23:00 UTC today, so a fetch of it
+A schedule fetches today and tomorrow (UTC) every half hour from 05:00 to 13:30 UTC, and at 09:50 Rome time, until
+every zone has every quarter-hour of tomorrow's Rome day, and then skips. The 09:50 fetch catches a forecast published
+just before the issue time, which the half-hourly ones would only see after it. Tomorrow's Rome day starts at 23:00 UTC today, so a fetch of it
 touches today's UTC day too; keeping the first arrival stops that from making today's rows look late.
 
 ### Available from its arrival; the history is an assumption
@@ -39,19 +40,32 @@ Italy's (the sum of the zones). The monthly retraining refits it next to the cha
 of the same registered model, with no gate. Every daily forecast has a column for it, and its version, next to the
 champion's; a challenger that fails to load or forecast leaves them empty and never stops the champion.
 
-The trial's rule, fixed now, before any live result:
+The trial's rule, fixed now, before any live result (first written on 22 December 2026, and tightened the same day,
+before the first live forecast):
 
-- After **28 evaluated live days** forecast by both, compare their MAE over the same hours (the check
-  `challenger_vs_champion` reports it, and never fails).
-- If the challenger's MAE is at least **1 % lower**, the chosen variant becomes the challenger's (`model.CHOSEN`, a
-  code change). The next monthly retraining then judges it against the champion on the month just ended, as every new
-  version is, and only then may it take the `champion` alias. Otherwise the challenger is dropped
-  (`model.CHALLENGER = None`).
+- **The days.** The first **28 evaluated days from 7 January 2027**, national holidays left out: 7 January to 3
+  February, unless days are missing. 24 December to 6 January is left out: the holiday weeks are unlike the rest of the
+  winter, and both models forecast them badly in ways that say little about the load forecast. Both models still
+  forecast those days, and they are evaluated like any other.
+- **The input must have been there.** Every day the evaluation logs when the last hour of the day's load forecast
+  reached us (`load_forecast_arrived_at`; empty if it never did). If it was not complete at the issue time, the
+  challenger gives the champion's forecast that day (`challenger_fell_back`), so the day counts as a tie, and the check
+  reports how many days that was. The trial thus measures the model as it would run, late data included.
+- **The verdict.** The challenger wins only if, over those days, its MAE is at least **1 % lower** than the champion's
+  **and** a Diebold-Mariano test of their daily mean absolute errors gives **p < 0.10**: two-sided, with the
+  small-sample correction of Harvey, Leybourne and Newbold, against Student's t with n - 1 degrees of freedom. The
+  check `challenger_vs_champion` reports both MAEs, the test and the verdict, and never fails: the decision is a
+  person's.
+- **Then.** If it wins, the chosen variant becomes the challenger's (`model.CHOSEN`, a code change), and the next
+  monthly retraining judges it against the champion on the month just ended, as every new version is; only then may
+  it take the `champion` alias. Otherwise the challenger is dropped (`model.CHALLENGER = None`).
 - The backtest on the validation window is a first look only: it is reported, and decides nothing.
 
 ### Add columns to gold, do not rewrite it
-`gold.price_forecast` and `gold.price_forecast_evaluation` existed before the challenger. The two new columns,
-optional, are added at the end by Iceberg schema evolution; the first day's rows have them empty.
+`gold.price_forecast` and `gold.price_forecast_evaluation` existed before the challenger. The new columns, all
+optional, are added at the end by Iceberg schema evolution: `challenger_version`, `challenger_forecast_eur_mwh` and
+`challenger_fell_back` in both, and `load_forecast_arrived_at` in the evaluation. The first day's rows have them
+empty.
 
 ## Measured
 - The history, January 2025 to tomorrow: every zone and hour but seven, which are missing at the source. The first
@@ -68,5 +82,8 @@ optional, are added at the end by Iceberg schema evolution; the first day's rows
   is not.
 - If the TSO often publishes after 10:00 CET, the feature is missing on those days and the challenger loses: that is
   the honest answer, since a forecast issued at 10:00 cannot use it.
-- Known limits: the trial is one month long, in winter. A lower MAE over 28 days is a noisy result; the 1 % margin
-  and the monthly gate after it guard against a lucky month, not against a season.
+- Known limits: the trial is one month long, in winter. The test and the 1 % margin guard against a lucky month, not
+  against a season. With 28 days the test is weak: a real gain of a few percent may well not reach p < 0.10, and the
+  champion then stays. That is the intended bias: a change has to show itself.
+- `scipy` becomes a direct dependency of the ML package, for the test's t distribution (LightGBM already installed
+  it).

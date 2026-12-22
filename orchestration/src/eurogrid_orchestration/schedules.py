@@ -39,8 +39,9 @@ TOKEN = "ENTSOE_API_TOKEN"  # noqa: S105 - the name of the variable, not a token
 PRICES_CRON = "30 15 * * *"  # tomorrow's prices appeared at about 14:00 UTC (ADR 0006)
 WEEKLY_CRON = "0 4 * * 0"  # Sundays, before the daily runs
 # Every half hour from 05:00 to 13:30 UTC, until tomorrow's load forecast is in: it is due by 10:00
-# Rome time, the price forecast's issue time (ADR 0016).
-LOAD_FORECAST_CRON = "*/30 5-13 * * *"
+# Rome time, the price forecast's issue time (ADR 0016). And at 9:50 Rome, in summer (07:50 UTC) and
+# in winter (08:50 UTC), so that a forecast published just before the issue time is in by then.
+LOAD_FORECAST_CRON = ["*/30 5-13 * * *", "50 7,8 * * *"]
 ROME = ZoneInfo("Europe/Rome")
 
 # One job per bronze asset, shared by its schedules.

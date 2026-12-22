@@ -57,3 +57,22 @@ def _score(rows: pd.DataFrame) -> dict[str, float]:
         baseline = result[f"mae_{name}"]  # 0 only in a slice where the baseline is always right
         result[f"skill_{name}"] = 1 - result["mae_model"] / baseline if baseline else float("nan")
     return result
+
+
+def diebold_mariano(differences: pd.Series) -> tuple[float, float]:
+    """Diebold-Mariano test of equal accuracy, two-sided, for one-step-ahead forecasts.
+
+    `differences` are one per period (here a day's MAE of one model minus the other's). The
+    statistic has the small-sample correction of Harvey, Leybourne and Newbold (1997) and is
+    compared with Student's t with n - 1 degrees of freedom. Returns (statistic, p-value); the
+    p-value is 1 when the differences are all equal (no evidence either way).
+    """
+    from scipy import stats  # type: ignore[import-untyped]  # only when judging
+
+    values = np.asarray(differences, dtype=float)
+    n = len(values)
+    variance = float(np.mean((values - values.mean()) ** 2)) if n else 0.0
+    if n < 2 or variance == 0:
+        return float("nan"), 1.0
+    statistic = float(values.mean() / np.sqrt(variance / n)) * np.sqrt((n - 1) / n)
+    return statistic, float(2 * stats.t.sf(abs(statistic), df=n - 1))

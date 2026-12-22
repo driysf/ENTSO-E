@@ -116,8 +116,11 @@ SeaweedFS bucket `mlflow`; its UI is an on-demand container (`make mlflow`), not
   champion's. A second run in the same month changes nothing.
 - **Challenger** (ADR 0016): a second model, the production variant plus the load forecast, is refit monthly with
   the `challenger` alias and forecasts every day next to the champion, in `challenger_version` and
-  `challenger_forecast_eur_mwh`. The check `challenger_vs_champion` reports both MAEs over the last 28 live days; after
-  28 days a challenger at least 1 % better becomes the chosen variant, and the monthly gate then decides the alias.
+  `challenger_forecast_eur_mwh`. On a day whose load forecast was not in by the issue time it gives the champion's
+  forecast (`challenger_fell_back`); the evaluation logs the arrival (`load_forecast_arrived_at`). The trial is the
+  first 28 evaluated days from 7 January 2027, holidays left out: the challenger wins only with an MAE at least 1 %
+  lower and a Diebold-Mariano p below 0.10 (check `challenger_vs_champion`); then it becomes the chosen variant, and
+  the monthly gate decides the alias.
 - **The live forecasts are the fresh test set.** From the first live day (23 December 2026) on, they are scored on
   months that no choice has seen. Future changes, such as the TSO load forecast (A65) or a gas price, are judged on
   those new months, not on the validation window or the holdout again.

@@ -10,6 +10,7 @@ dependencies = [
     "mlflow>=3.19", # tracking, and the UI of make mlflow
     "pandas>=2.2",
     "pyarrow>=26", # backtest predictions as Parquet
+    "scipy>=1.18", # the Diebold-Mariano test's t distribution (ADR 0016); LightGBM installs it too
 ]
 
 [build-system]

@@ -88,8 +88,20 @@ class Lakehouse:
         frame: pd.DataFrame = self.connection.execute(query, [start, end]).df()
         return frame
 
+    def load_forecast(self, start: datetime, end: datetime) -> pd.DataFrame:
+        """The TSO's load forecast of the hours from start to end: zone, ts_utc, arrived_at."""
+        query = f"{LOAD_FORECAST_OF_HOURS} where ts_utc >= ? and ts_utc < ?"
+        try:
+            frame: pd.DataFrame = self.connection.execute(query, [start, end]).df()
+        except duckdb.CatalogException:  # not loaded yet
+            frame = pd.DataFrame({"zone": [], "ts_utc": [], "arrived_at": []})
+        return frame
+
 
 PRICES_OF_HOURS = "select zone, ts_utc, price_eur_mwh from lakehouse.gold.zone_hourly"
+LOAD_FORECAST_OF_HOURS = (
+    "select zone, ts_utc, arrived_at from lakehouse.silver.load_forecast_hourly"
+)
 
 
 def _quote(text: str) -> str:

@@ -2,7 +2,7 @@ import math
 
 import pandas as pd
 import pytest
-from eurogrid_ml.metrics import score, slices
+from eurogrid_ml.metrics import diebold_mariano, score, slices
 
 
 def frame() -> pd.DataFrame:
@@ -53,3 +53,21 @@ def test_the_hard_hours() -> None:
     assert list(table["n"]) == [4, 1, 1, 1]
     assert list(table["mae_model"]) == pytest.approx([1.5, 2.0, 1.0, 0.0])
     assert list(table["share_of_error"]) == pytest.approx([1.0, 2 / 6, 1 / 6, 0.0])
+
+
+def test_diebold_mariano_against_a_hand_computed_case() -> None:
+    # Mean 1, population variance 0.25 (all 1.5 or 0.5), n = 4: (1 / sqrt(0.25 / 4)) * sqrt(3 / 4).
+    statistic, p_value = diebold_mariano(pd.Series([1.5, 0.5, 1.5, 0.5]))
+    assert statistic == pytest.approx(4 * math.sqrt(0.75))
+    assert p_value == pytest.approx(0.0405, abs=1e-4)  # two-sided, t with 3 degrees of freedom
+
+
+def test_diebold_mariano_sees_noise_as_no_evidence() -> None:
+    _, p_value = diebold_mariano(pd.Series([1.5, -1.3] * 14))
+    assert p_value > 0.5
+
+
+def test_diebold_mariano_without_differences_has_no_evidence() -> None:
+    statistic, p_value = diebold_mariano(pd.Series([0.0] * 10))
+    assert math.isnan(statistic)
+    assert p_value == 1.0

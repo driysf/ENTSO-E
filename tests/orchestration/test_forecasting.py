@@ -13,12 +13,12 @@ from dagster import (
 )
 from eurogrid_ml import registry
 from eurogrid_ml.features import Sources
-from eurogrid_ml.forecast import COLUMNS
+from eurogrid_ml.forecast import ARRIVED, COLUMNS, FELL_BACK, TRIAL_DAYS, TRIAL_START
 from eurogrid_orchestration import forecasting
 from eurogrid_orchestration.definitions import defs
 from pyiceberg.catalog import Catalog
 
-from tests.ml.conftest import frames
+from tests.ml.conftest import BACKFILLED, frames
 
 DELIVERY = date(2026, 12, 23)  # the first day in production
 # The issue time of DELIVERY, in winter: 10:00 Rome is 09:00 UTC.
@@ -42,6 +42,11 @@ class Inputs:
         frame = self.known.prices.frame
         hours = frame[(frame["ts_utc"] >= start) & (frame["ts_utc"] < end)]
         return hours.rename(columns={"price": "price_eur_mwh"})[["zone", "ts_utc", "price_eur_mwh"]]
+
+    def load_forecast(self, start: datetime, end: datetime) -> pd.DataFrame:
+        frame = self.known.load_forecast.frame
+        hours = frame[(frame["ts_utc"] >= start) & (frame["ts_utc"] < end)]
+        return hours[["zone", "ts_utc", "arrived_at"]]
 
 
 @pytest.fixture
@@ -112,14 +117,22 @@ def test_retrain_forecast_and_evaluate(
     evaluated = forecasting.EVALUATION_TABLE.days(catalog, DELIVERY, DELIVERY)
     assert len(evaluated) == 7 * 24
     assert evaluated["price_eur_mwh"].notna().all()
+    # The day's log of the load forecast's arrival, here that of the synthetic history.
+    assert (evaluated[ARRIVED] == BACKFILLED).all()
+    assert not evaluated[FELL_BACK].any()
 
 
 def evaluations(
-    catalog: Catalog, days: int, forecast_error: float, challenger_error: float | None = None
+    catalog: Catalog,
+    days: int,
+    forecast_error: float,
+    challenger_error: float | None = None,
+    last: date = DELIVERY,
 ) -> None:
-    """`days` evaluated days, the model off by `forecast_error` and last week's price by 1."""
+    """`days` evaluated days up to `last`, the model off by `forecast_error` and last week's price
+    by 1; the challenger, if any, by `challenger_error` and by a tenth more every other day."""
     for offset in range(days):
-        day = DELIVERY - timedelta(days=offset)
+        day = last - timedelta(days=offset)
         rows = pd.DataFrame(
             {
                 "zone": "IT_NORTH",
@@ -135,7 +148,9 @@ def evaluations(
                 "challenger_version": None if challenger_error is None else "2",
                 COLUMNS["challenger"]: None
                 if challenger_error is None
-                else 50.0 + challenger_error,
+                else 50.0 + challenger_error + 0.1 * (offset % 2),
+                FELL_BACK: None if challenger_error is None else False,
+                ARRIVED: pd.NaT,
             }
         )
         forecasting.EVALUATION_TABLE.replace_day(catalog, day, rows)
@@ -208,7 +223,7 @@ def test_a_table_of_the_first_day_gains_the_challenger_columns(catalog: Catalog)
     later = first.assign(
         delivery_date=DELIVERY + timedelta(days=1),
         challenger_version="2",
-        **{COLUMNS["challenger"]: 51.0},
+        **{COLUMNS["challenger"]: 51.0, FELL_BACK: False},
     )
     forecasting.FORECAST_TABLE.replace_day(catalog, DELIVERY + timedelta(days=1), later)
 
@@ -227,12 +242,23 @@ def test_rows_of_another_day_are_refused(catalog: Catalog) -> None:
 
 
 def test_the_trial_reports_both_maes_and_never_fails(catalog: Catalog) -> None:
+    start = TRIAL_START
     assert forecasting.compare_challenger(catalog, DELIVERY).description == (
-        "No day forecast by both yet"
+        f"The trial starts on {start}"
     )
-    evaluations(catalog, 30, forecast_error=2.0, challenger_error=1.0)
-    result = forecasting.compare_challenger(catalog, DELIVERY)
+    assert forecasting.compare_challenger(catalog, start).description == (
+        "No day of the trial evaluated yet"
+    )
+    # From 24 December, before the trial's window, to well after its 28 days.
+    evaluations(
+        catalog, 50, forecast_error=2.0, challenger_error=1.0, last=start + timedelta(days=35)
+    )
+    halfway = forecasting.compare_challenger(catalog, start + timedelta(days=9))
+    assert (halfway.description or "").startswith("10 of 28 days")
+    result = forecasting.compare_challenger(catalog, start + timedelta(days=40))
     assert result.passed
-    assert result.metadata["days"].value == forecasting.TRIAL_DAYS
-    assert result.metadata["mae_ratio"].value == pytest.approx(0.5)
-    assert "can decide" in (result.description or "")
+    assert result.metadata["days"].value == TRIAL_DAYS
+    assert result.metadata["first_day"].value == str(start)
+    assert result.metadata["mae_ratio"].value == pytest.approx(0.525, abs=0.001)
+    assert float(result.metadata["dm_p_value"].value) < 0.10  # type: ignore[arg-type]
+    assert (result.description or "").startswith("the challenger wins")

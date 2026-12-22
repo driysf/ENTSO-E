@@ -73,7 +73,8 @@ registry, from what the sources had published by then, and writes `gold.price_fo
 week drops below 0. On the first of each month a retraining registers a new model version, which becomes the champion
 only if it is no worse on the month just ended. A challenger model, which also sees the TSO's day-ahead load forecast
 (`silver.load_forecast_hourly`, fetched every half hour until it is in), forecasts next to it in the same rows; after
-28 live days a check's comparison decides whether it replaces the chosen model. Details: [spec](ml-spec.md),
+28 live days from 7 January a check's comparison, with a Diebold-Mariano test, decides whether it replaces the
+chosen model. Details: [spec](ml-spec.md),
 [ADR 0015](adr/0015-day-ahead-price-forecast.md), [ADR 0016](adr/0016-load-forecast-challenger.md).
 
 ## Streaming

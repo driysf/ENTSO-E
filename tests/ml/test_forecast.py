@@ -3,13 +3,25 @@ from datetime import UTC, date, datetime
 import numpy as np
 import pandas as pd
 import pytest
+from eurogrid_ml import forecast as forecasts
 from eurogrid_ml import model
-from eurogrid_ml.days import delivery_hours
+from eurogrid_ml.days import delivery_hours, is_holiday
 from eurogrid_ml.features import ZONES, Sources, dataset
-from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill, versus
+from eurogrid_ml.forecast import (
+    COLUMNS,
+    FELL_BACK,
+    LeakError,
+    arrival,
+    challenger_wins,
+    evaluate,
+    forecast,
+    skill,
+    trial_days,
+    versus,
+)
 from eurogrid_ml.registry import Champion
 
-from tests.ml.conftest import value
+from tests.ml.conftest import frames, value
 
 DELIVERY = date(2026, 6, 17)
 NOW = datetime(2026, 6, 16, 8, 5, tzinfo=UTC)
@@ -96,12 +108,103 @@ def test_a_challenger_trained_on_the_day_sits_it_out(
 
 
 def test_versus_compares_the_hours_both_forecast() -> None:
+    second = date(2026, 6, 18)
     rows = pd.DataFrame(
         {
-            "delivery_date": [DELIVERY] * 3,
-            "price_eur_mwh": [10.0, 20.0, 30.0],
-            COLUMNS["forecast"]: [12.0, 22.0, 0.0],  # errors 2, 2 (and 30, without a challenger)
-            COLUMNS["challenger"]: [11.0, 21.0, np.nan],  # errors 1, 1
+            "delivery_date": [DELIVERY] * 3 + [second],
+            "price_eur_mwh": [10.0, 20.0, 30.0, 40.0],
+            # errors 2, 2 (and 30, without a challenger); on the second day 3, its own forecast
+            COLUMNS["forecast"]: [12.0, 22.0, 0.0, 43.0],
+            COLUMNS["challenger"]: [11.0, 21.0, np.nan, 43.0],  # errors 1, 1; 3 as it fell back
+            FELL_BACK: [False, False, None, True],
         }
     )
-    assert versus(rows) == {"hours": 2, "days": 1, "mae_champion": 2.0, "mae_challenger": 1.0}
+    trial = versus(rows)
+    assert {name: trial[name] for name in ("hours", "days", "fell_back_days")} == {
+        "hours": 3,
+        "days": 2,
+        "fell_back_days": 1,
+    }
+    assert trial["mae_champion"] == pytest.approx(7 / 3)
+    assert trial["mae_challenger"] == pytest.approx(5 / 3)
+    assert trial["dm_p_value"] > 0  # the daily differences 1 and 0: one-off evidence at best
+
+
+def test_a_challenger_without_its_load_forecast_gives_the_champions(
+    champion: Champion, challenger: Champion
+) -> None:
+    prices, actuals, weather, load_forecast = frames()
+    hours = delivery_hours(DELIVERY)
+    late = load_forecast["ts_utc"].isin(hours) & (load_forecast["zone"] == "IT_SICILY")
+    load_forecast.loc[late, "arrived_at"] = pd.Timestamp("2026-06-16 09:30Z")  # after 08:00 UTC
+    rows = forecast(
+        Sources.of(prices, actuals, weather, load_forecast), DELIVERY, champion, NOW, challenger
+    )
+    assert rows[FELL_BACK].all()
+    assert rows[COLUMNS["challenger"]].equals(rows[COLUMNS["forecast"]])
+    assert (rows["challenger_version"] == "4").all()
+
+
+def test_the_challenger_does_not_fall_back_when_its_input_is_in(
+    sources: Sources, champion: Champion, challenger: Champion
+) -> None:
+    rows = forecast(sources, DELIVERY, champion, NOW, challenger)
+    assert not rows[FELL_BACK].any()
+    assert forecast(sources, DELIVERY, champion, NOW)[FELL_BACK].isna().all()
+
+
+def arrivals(day: date, at: str) -> pd.DataFrame:
+    hours = delivery_hours(day)
+    return pd.DataFrame(
+        [(zone, hour, pd.Timestamp(at)) for zone in ZONES for hour in hours],
+        columns=["zone", "ts_utc", "arrived_at"],
+    )
+
+
+def test_the_arrival_is_that_of_the_last_hour_in_every_zone() -> None:
+    rows = arrivals(DELIVERY, "2026-06-16 07:00Z")
+    rows.loc[5, "arrived_at"] = pd.Timestamp("2026-06-16 07:30Z")
+    assert arrival(rows, DELIVERY) == pd.Timestamp("2026-06-16 07:30Z")
+    assert arrival(rows.iloc[1:], DELIVERY) is None  # an hour missing: not complete
+
+
+def evaluated(
+    days: list[date], champion_error: float, challenger_errors: list[float]
+) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "delivery_date": days,
+            "price_eur_mwh": 50.0,
+            COLUMNS["forecast"]: 50.0 + champion_error,
+            COLUMNS["challenger"]: [50.0 + error for error in challenger_errors],
+            FELL_BACK: False,
+        }
+    )
+
+
+def test_the_trial_is_the_first_28_days_from_7_january() -> None:
+    days = list(pd.date_range("2026-12-24", "2027-02-20").date)
+    chosen = trial_days(evaluated(days, 2.0, [1.0] * len(days)))
+    assert (chosen[0], chosen[-1], len(chosen)) == (date(2027, 1, 7), date(2027, 2, 3), 28)
+
+
+def test_the_trial_leaves_out_holidays(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(forecasts, "TRIAL_START", date(2027, 3, 20))
+    days = list(pd.date_range("2027-03-20", "2027-05-10").date)
+    chosen = trial_days(evaluated(days, 2.0, [1.0] * len(days)))
+    assert len(chosen) == 28
+    assert date(2027, 3, 29) not in chosen  # Easter Monday
+    assert not any(is_holiday(day) for day in chosen)
+
+
+def test_the_challenger_wins_on_a_lower_mae_and_a_significant_test() -> None:
+    days = list(pd.date_range("2027-01-07", periods=28).date)
+    steady = versus(evaluated(days, 2.0, [1.0, 1.2] * 14))
+    assert challenger_wins(steady)
+    noisy = versus(evaluated(days, 2.0, [0.5, 3.3] * 14))  # 5 % lower, but noise
+    assert noisy["mae_challenger"] < 0.99 * noisy["mae_champion"]
+    assert not challenger_wins(noisy)
+    short = versus(evaluated(days[:27], 2.0, [1.0, 1.2] * 13 + [1.0]))
+    assert not challenger_wins(short)
+    close = versus(evaluated(days, 2.0, [1.99, 1.97] * 14))  # significant, but under 1 % lower
+    assert not challenger_wins(close)

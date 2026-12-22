@@ -43,12 +43,27 @@ from dagster import (
 )
 from eurogrid_ml.days import ROME, day_start
 from eurogrid_ml.features import Sources, dataset
-from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill, versus
+from eurogrid_ml.forecast import (
+    ARRIVED,
+    COLUMNS,
+    FELL_BACK,
+    TRIAL_DAYS,
+    TRIAL_START,
+    LeakError,
+    arrival,
+    challenger_wins,
+    evaluate,
+    forecast,
+    skill,
+    trial_days,
+    versus,
+)
 from pyiceberg.catalog import Catalog
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
 from pyiceberg.transforms import IdentityTransform
 from pyiceberg.types import (
+    BooleanType,
     DateType,
     DoubleType,
     NestedField,
@@ -64,7 +79,6 @@ ZONE_HOURLY = AssetKey(["gold", "zone_hourly"])
 WEATHER = AssetKey(["silver", "weather_forecast_hourly"])
 SKILL_DAYS = 14
 MIN_SKILL_DAYS = 7  # fewer evaluated days than this are not judged
-TRIAL_DAYS = 28  # the live days that decide the challenger (ADR 0016)
 # The UTC days a forecast reads: a week of lags before the delivery day, and the day itself.
 LOOKBACK = TimeWindowPartitionMapping(
     start_offset=-9, end_offset=0, allow_nonexistent_upstream_partitions=True
@@ -76,6 +90,7 @@ class Inputs(Protocol):
 
     def sources(self) -> Sources: ...
     def prices(self, start: datetime, end: datetime) -> pd.DataFrame: ...
+    def load_forecast(self, start: datetime, end: datetime) -> pd.DataFrame: ...
 
 
 @dataclass(frozen=True)
@@ -141,8 +156,9 @@ _FORECASTS: dict[str, PrimitiveType] = {
 _CHALLENGER: dict[str, PrimitiveType] = {
     "challenger_version": StringType(),
     COLUMNS["challenger"]: DoubleType(),
+    FELL_BACK: BooleanType(),
 }
-_OPTIONAL = frozenset(_FORECASTS) | frozenset(_CHALLENGER)  # missing where an input is
+_OPTIONAL = frozenset(_FORECASTS) | frozenset(_CHALLENGER) | {ARRIVED}  # missing where an input is
 FORECAST_TABLE = GoldTable(
     "price_forecast",
     {**_KEYS, **_FORECASTS, "created_at": TimestamptzType(), **_CHALLENGER},
@@ -156,6 +172,7 @@ EVALUATION_TABLE = GoldTable(
         "price_eur_mwh": DoubleType(),
         "evaluated_at": TimestamptzType(),
         **_CHALLENGER,
+        ARRIVED: TimestamptzType(),
     },
     optional=_OPTIONAL,
 )
@@ -240,6 +257,7 @@ def price_forecast(context: AssetExecutionContext) -> MaterializeResult[None]:
             "missing_forecasts": int(rows[COLUMNS["forecast"]].isna().sum()),
             "challenger_version": contender.version if contender else "none",
             "missing_challenger_forecasts": int(rows[COLUMNS["challenger"]].isna().sum()),
+            "challenger_fell_back": bool(rows[FELL_BACK].fillna(False).any()),
             "made_after_issue_time": late,
         }
     )
@@ -284,11 +302,17 @@ def price_forecast_evaluation(context: AssetExecutionContext) -> MaterializeResu
     rows = evaluate(forecasts, prices, _now())
     if len(rows) < len(forecasts):
         return MaterializeResult(metadata={"evaluated_rows": 0, "waiting_for": "the prices"})
+    # The day's log of when the TSO's load forecast reached us (ADR 0016).
+    arrived = arrival(context.resources.forecast_inputs.load_forecast(start, end), delivery)
+    rows[ARRIVED] = arrived
     EVALUATION_TABLE.replace_day(catalog, delivery, rows)
     day = skill(rows)
+    issue = forecasts["issue_time"].min()
     return MaterializeResult(
         metadata={
             "evaluated_rows": len(rows),
+            "load_forecast_arrived_at": arrived.isoformat() if arrived else "not complete",
+            "load_forecast_in_by_issue_time": bool(arrived is not None and arrived <= issue),
             "skill_vs_last_week": float(day["skill_last_week"]),
             "skill_vs_yesterday": float(day["skill_yesterday"]),
         }
@@ -313,9 +337,9 @@ def skill_vs_last_week(context: AssetCheckExecutionContext) -> AssetCheckResult:
     name="challenger_vs_champion",
     required_resource_keys={"catalog"},
     description=(
-        f"The challenger's MAE against the champion's over the last {TRIAL_DAYS} evaluated days. "
-        "Reported, never failing: it decides whether the challenger replaces the chosen variant "
-        "(ADR 0016)."
+        f"The trial of ADR 0016: the challenger's MAE against the champion's over the first "
+        f"{TRIAL_DAYS} evaluated days from {TRIAL_START}, holidays left out, with a "
+        "Diebold-Mariano test. Reported, never failing: the decision is a person's."
     ),
 )
 def challenger_vs_champion(context: AssetCheckExecutionContext) -> AssetCheckResult:
@@ -323,23 +347,32 @@ def challenger_vs_champion(context: AssetCheckExecutionContext) -> AssetCheckRes
 
 
 def compare_challenger(catalog: Catalog, today: date) -> AssetCheckResult:
-    """The trial so far: both MAEs over the last TRIAL_DAYS days that both forecast."""
-    first = today - timedelta(days=TRIAL_DAYS * 2)
-    rows = EVALUATION_TABLE.days(catalog, first, today + timedelta(days=1))
-    rows = rows.dropna(subset=[COLUMNS["challenger"]])
-    days = sorted(rows["delivery_date"].unique())[-TRIAL_DAYS:]
+    """The trial so far, on its days (`trial_days`), and its verdict once they are all in."""
+    if today < TRIAL_START:
+        return AssetCheckResult(passed=True, description=f"The trial starts on {TRIAL_START}")
+    rows = EVALUATION_TABLE.days(catalog, TRIAL_START, today)
+    days = trial_days(rows)
+    if not days:
+        return AssetCheckResult(passed=True, description="No day of the trial evaluated yet")
     trial = versus(rows[rows["delivery_date"].isin(days)])
-    if not trial["hours"]:
-        return AssetCheckResult(passed=True, description="No day forecast by both yet")
     ratio = trial["mae_challenger"] / trial["mae_champion"]
-    verdict = "can decide" if trial["days"] >= TRIAL_DAYS else f"decides at {TRIAL_DAYS} days"
+    if len(days) < TRIAL_DAYS:
+        verdict = f"{len(days)} of {TRIAL_DAYS} days"
+    else:
+        verdict = "the challenger wins" if challenger_wins(trial) else "the champion stays"
     return AssetCheckResult(
         passed=True,
         description=(
-            f"Over {trial['days']:.0f} days the challenger's MAE is {ratio:.3f} times the "
-            f"champion's ({verdict})"
+            f"{verdict}: the challenger's MAE is {ratio:.3f} times the champion's, "
+            f"Diebold-Mariano p = {trial['dm_p_value']:.2f}, "
+            f"{trial['fell_back_days']:.0f} days on the champion's forecast"
         ),
-        metadata={**trial, "mae_ratio": ratio},
+        metadata={
+            **trial,
+            "mae_ratio": ratio,
+            "first_day": str(days[0]),
+            "last_day": str(days[-1]),
+        },
     )
 
 
