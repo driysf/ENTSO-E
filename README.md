@@ -35,7 +35,7 @@ streaming, the other containers peak at 4.75 GB during compaction and the Spark 
 (it is capped at 3.5 GB): about 7.6 GB together. The dashboard adds up to 0.4 GB (it is capped at 768 MB), and 10 GB
 leaves room for Docker and WSL themselves. A replay adds up to 2.8 GB more
 ([ADR 0010](docs/adr/0010-spark-streaming.md)).
-The images take about 6 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
+The images take about 6.5 GB; Kafka keeps up to 2 GB. Meter events are kept for 30 days, about 0.66 GB a day in bronze
 and silver, plus up to 10 GB of files that the meter models replaced and that go the next night
 ([ADR 0013](docs/adr/0013-silver-meter-readings.md)).
 
@@ -208,6 +208,27 @@ chart has a caption on how to read it and a table of its numbers. Every page dra
 a restart; results are cached for five minutes, and the container stays under 0.4 GB. It is local only: it has no
 authentication, and ENTSO-E data must not be republished ([ADR 0014](docs/adr/0014-local-dashboard.md),
 [spec](docs/dashboard-spec.md)).
+
+## Price forecast
+A day-ahead price forecast for the seven zones, issued as if on the day before at 10:00 Rome time, before the noon
+auction. Every input must have been published by then: an as-of feature builder drops whatever was not, and a test
+plants values in the future to prove it ([spec](docs/ml-spec.md), [ADR 0015](docs/adr/0015-day-ahead-price-forecast.md)).
+
+```bash
+make backtest            # walk-forward backtest over the last 12 months (MONTHS=12), about 2 minutes
+make mlflow              # the MLflow UI on http://127.0.0.1:5000, to browse the runs
+make mlflow-down         # stop it; runs and artifacts are kept
+```
+
+One LightGBM model covers every zone. Before each test month it is retrained on every day before it. Runs go to
+MLflow (SQLite on a volume, artifacts in the SeaweedFS bucket `mlflow`); the UI is not part of `make up`, and uses
+about 0.45 GB while it runs. The backtest container peaks at about 0.6 GB.
+
+Results are given as skill, `1 - MAE_model / MAE_baseline`, because the forecasts derive from ENTSO-E data and stay
+local. Over the 12 months to November 2026, skill is **0.14 against the same hour yesterday** and **0.32 against the
+same hour last week**. Most of the gain over yesterday is on Mondays and Saturdays, where yesterday was a different
+kind of day; at night and over July the model is worse than yesterday's price. With no gas price, it follows changes
+in the price level late (ADR 0015).
 
 ## Documentation
 - [Architecture](docs/architecture.md)

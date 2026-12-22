@@ -9,6 +9,11 @@
       "name": "ingestion",
       "credentials": [{ "accessKey": "${RAW_S3_ACCESS_KEY}", "secretKey": "${RAW_S3_SECRET_KEY}" }],
       "actions": ["Read:raw", "List:raw", "Write:raw"]
+    },
+    {
+      "name": "mlflow",
+      "credentials": [{ "accessKey": "${ML_S3_ACCESS_KEY}", "secretKey": "${ML_S3_SECRET_KEY}" }],
+      "actions": ["Read:mlflow", "List:mlflow", "Write:mlflow"]
     }
   ],
   "sts": {

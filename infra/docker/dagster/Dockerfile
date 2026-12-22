@@ -1,4 +1,7 @@
 FROM python:3.12-slim AS base
+# LightGBM's wheel needs the GNU OpenMP runtime (ADR 0015).
+RUN apt-get update && apt-get install --yes --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 PATH=/app/.venv/bin:$PATH
 # Downloaded at build time, so that an image always runs the extensions it was tested with.
@@ -68,6 +71,13 @@ WORKDIR /app/dashboard
 EXPOSE 8501
 # The launcher opens the catalog connection while Streamlit starts (serve.py).
 CMD ["python", "-m", "eurogrid_dashboard.serve"]
+
+FROM base AS ml
+# /mlflow holds the SQLite file of the runs; a new volume takes its owner from here.
+RUN useradd --create-home ml && install -d -o ml /mlflow
+USER ml
+RUN python -c "$INSTALL_DUCKDB_EXTENSIONS"
+CMD ["python", "-m", "eurogrid_ml.backtest"]
 
 FROM spark-base AS dagster
 ENV DAGSTER_HOME=/opt/dagster

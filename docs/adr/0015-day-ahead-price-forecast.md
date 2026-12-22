@@ -48,18 +48,37 @@ Runs go to a SQLite file in a Docker volume, artifacts to a SeaweedFS bucket, `m
 cannot reach the lakehouse or the raw bucket. The training container writes both directly, so no MLflow server has to
 run: `make mlflow` starts the UI when wanted, outside `make up`, because the stack's memory is budgeted (ADR 0013).
 Postgres already runs and could hold the runs, but SQLite keeps MLflow's schema migrations away from Dagster's and
-Lakekeeper's databases.
+Lakekeeper's databases. The UI runs with MLflow's job execution off: otherwise it starts three job workers for its
+GenAI features, at about 190 MB each, and broke its 768 MB cap on the first page.
 
 ### Its own workspace member
 `ml/` is a uv workspace member, `eurogrid-ml` (ADR 0001), with LightGBM, MLflow and boto3 (for the S3 artifacts).
 Italian holidays are computed in code (fixed dates and Easter) rather than with a holidays package. The training
 runs in a container on the Compose network, like dbt, because the lakehouse is reachable from there.
 
+## Measured
+On the lakehouse of 22 December 2026 (2025-01-01 to 2026-12-22), in the `ml` container:
+
+- Reading the sources takes 0.5 s and building the features of 721 delivery days 20 s; every feature is present in
+  more than 99 % of the rows (the gaps are the first week and data not yet published).
+- The 12-month backtest takes 111 s and peaks at 612 MiB (capped at 1 GB). The MLflow UI idles at about 440 MiB.
+- Skill over December 2025 to November 2026: **0.14 against yesterday, 0.32 against last week**. Against last week
+  it is positive in every month, zone and hour. Against yesterday it is negative in July, at night (20:00 to 05:00)
+  and on holidays; most of the gain comes on Mondays (0.47) and Saturdays (0.21), when yesterday was a different
+  kind of day. Sicily gains least.
+- The lagged prices hold about 70 % of the gain (`price_d1` alone 40 %); calendar features about 15 %; weather under
+  10 %.
+- What it misses: a rising price level, which trees cannot extrapolate and lagged prices show late (the forecast was
+  biased low from June to October); hours at zero price; and the 18 % of hours whose price moved most from the day
+  before, which carry 42 % of the error. A gas price, the TSO load forecast and a target relative to recent prices
+  are the first things to try.
+
 ## Consequences
 - The backtest measures what the daily job can do, within the limits below.
 - The forecasts and backtest predictions are derived from ENTSO-E data: they stay in the local lakehouse and MLflow.
-- Every image of the workspace now carries LightGBM and MLflow (ADR 0001 installs all members in the base image), and
-  the base image gains `libgomp1`, which LightGBM needs.
+- Every image of the workspace now carries LightGBM and MLflow (ADR 0001 installs all members in the base image), about
+  0.45 GB more, and the base image gains `libgomp1`, which LightGBM needs.
+- `.env` needs a third SeaweedFS key, `ML_S3_ACCESS_KEY` and `ML_S3_SECRET_KEY`.
 - Known limits, stated rather than fixed now:
   - No gas price (TTF, PSV), the main driver of Italian prices; lagged prices capture it only in part and late.
   - No TSO day-ahead load forecast (ENTSO-E A65, process type A01); the lagged load stands in for it. It is the

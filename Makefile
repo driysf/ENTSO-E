@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots backtest mlflow mlflow-down up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -90,6 +90,17 @@ dashboard-screenshots: ## Screenshot every dashboard page at 1440x900 and 1920x1
 		-v "$(CURDIR)/dashboard/screenshots.py:/screenshots.py:ro" $(PLAYWRIGHT) \
 		sh -c "pip install --quiet --break-system-packages playwright==1.58.0 && \
 		python /screenshots.py http://dashboard:8501 /out $(PAGES)"
+
+MONTHS ?= 12
+backtest: up ## Walk-forward backtest of the price forecast over the last MONTHS (12), tracked in MLflow
+	$(COMPOSE) build ml
+	$(COMPOSE) run --rm ml python -m eurogrid_ml.backtest --months $(MONTHS)
+
+mlflow: up ## Start the MLflow UI on http://127.0.0.1:5000
+	$(COMPOSE) --profile mlflow up --detach --build --wait mlflow
+
+mlflow-down: ## Stop the MLflow UI; runs and artifacts are kept
+	$(COMPOSE) --profile mlflow rm --stop --force mlflow
 
 HOURS ?= 10
 REFETCH_AFTER ?= 3

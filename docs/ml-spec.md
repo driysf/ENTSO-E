@@ -58,7 +58,8 @@ naive forecasts is not worth running.
 ## Model
 One LightGBM regressor for all zones, with the zone as a categorical feature. The zones are coupled (most hours,
 several share a price), so a shared model learns the common shape from seven times the data and the zone splits
-learn the differences. Hyperparameters are fixed in code, chosen before the backtest and not tuned on test months.
+learn the differences. The objective is L1, because MAE is the headline metric and an L2 fit would chase price
+spikes. Hyperparameters are fixed in code, chosen before the backtest and not tuned on test months.
 
 ## Validation: walk-forward, month by month
 - **Test months:** the most recent complete months (12 by default).

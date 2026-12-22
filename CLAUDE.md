@@ -79,6 +79,8 @@ tests/            # unit + integration tests mirroring the package layout
 - `make dbt-build`: dbt build (models + tests) on the running stack
 - `make dashboard` / `make dashboard-down`: start/stop the local Streamlit dashboard on 127.0.0.1:8501
 - `make dashboard-screenshots`: screenshot every dashboard page (git-ignored `screenshots/`) for visual QA
+- `make backtest MONTHS=12`: walk-forward backtest of the price forecast, tracked in MLflow (ADR 0015)
+- `make mlflow` / `make mlflow-down`: start/stop the MLflow UI on 127.0.0.1:5000
 Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Rules for working in this repo

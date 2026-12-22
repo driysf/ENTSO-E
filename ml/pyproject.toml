@@ -4,8 +4,12 @@ version = "0.1.0"
 description = "Day-ahead price forecast: as-of features, baselines, model and backtest"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "boto3>=1.45", # MLflow writes its artifacts to the SeaweedFS bucket over S3
     "duckdb==2.0.1", # the same as dbt's, so the Iceberg extension behaves the same
+    "lightgbm>=4.7", # the model (ADR 0015)
+    "mlflow>=3.19", # tracking, and the UI of make mlflow
     "pandas>=2.2",
+    "pyarrow>=26", # backtest predictions as Parquet
 ]
 
 [build-system]

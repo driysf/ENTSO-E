@@ -28,6 +28,24 @@ x-dagster: &dagster
     ALERT_SMTP_PASSWORD: ${ALERT_SMTP_PASSWORD:-}
     ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
 
+# MLflow: runs in SQLite on a volume, artifacts in the SeaweedFS bucket mlflow (ADR 0015).
+x-mlflow: &mlflow
+  image: eurogrid/ml:local
+  environment: &mlflow-env
+    ICEBERG_CATALOG_URI: http://lakekeeper:8181/catalog
+    ICEBERG_WAREHOUSE: lakehouse
+    MLFLOW_TRACKING_URI: sqlite:////mlflow/mlflow.db
+    MLFLOW_S3_ENDPOINT_URL: http://seaweedfs:8333
+    AWS_ACCESS_KEY_ID: ${ML_S3_ACCESS_KEY:?}
+    AWS_SECRET_ACCESS_KEY: ${ML_S3_SECRET_KEY:?}
+    AWS_DEFAULT_REGION: us-east-1
+    MLFLOW_DISABLE_AGENT_HINT: "1"
+  volumes:
+    - mlflow-data:/mlflow
+  depends_on:
+    lakekeeper-init:
+      condition: service_completed_successfully
+
 # Optional settings from .env. Empty means the default.
 x-simulator-settings: &simulator-settings
     SIM_DEVICES: ${SIM_DEVICES:-}
@@ -82,6 +100,8 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:?}
       RAW_S3_ACCESS_KEY: ${RAW_S3_ACCESS_KEY:?}
       RAW_S3_SECRET_KEY: ${RAW_S3_SECRET_KEY:?}
+      ML_S3_ACCESS_KEY: ${ML_S3_ACCESS_KEY:?}
+      ML_S3_SECRET_KEY: ${ML_S3_SECRET_KEY:?}
       S3_STS_SIGNING_KEY: ${S3_STS_SIGNING_KEY:?}
     ports:
       - "127.0.0.1:8333:8333"
@@ -278,6 +298,35 @@ services:
       lakekeeper-init:
         condition: service_completed_successfully
 
+  ml:
+    <<: *mlflow
+    build:
+      context: ../..
+      dockerfile: infra/docker/dagster/Dockerfile
+      target: ml
+    profiles: ["tools"]
+    mem_limit: 1g # the backtest peaked at 612 MiB (ADR 0015)
+
+  mlflow:
+    <<: *mlflow
+    profiles: ["mlflow"]
+    restart: unless-stopped
+    command: ["mlflow", "server", "--host", "0.0.0.0", "--port", "5000", "--workers", "1",
+      "--backend-store-uri", "sqlite:////mlflow/mlflow.db", "--default-artifact-root", "s3://mlflow",
+      "--allowed-hosts", "localhost:5000,127.0.0.1:5000"]
+    environment:
+      <<: *mlflow-env
+      # Otherwise three job workers for MLflow's GenAI features start, at about 190 MB each.
+      MLFLOW_SERVER_ENABLE_JOB_EXECUTION: "false"
+    mem_limit: 768m # idles at about 450 MiB: the launcher stays next to its worker
+    ports:
+      - "127.0.0.1:5000:5000" # no authentication, and the forecasts derive from ENTSO-E data (ADR 0004)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
   bronze-stream:
     image: eurogrid/spark:local
     build:
@@ -331,6 +380,7 @@ services:
 
 volumes:
   kafka-data:
+  mlflow-data:
   postgres-data:
   seaweedfs-data:
   simulator-state:

@@ -123,7 +123,7 @@ def features(sources: Sources, delivery: date) -> pd.DataFrame:
         by_hour = _by_clock_hour(actuals, name)
         for lag in ACTUAL_LAGS:
             rows[f"{name}_d{lag}"] = _lookup(by_hour, rows, dates - pd.Timedelta(days=lag))
-    return rows
+    return rows.assign(zone=rows["zone"].astype(ZONE_TYPE))  # a merge makes it text again
 
 
 def dataset(sources: Sources, deliveries: Iterable[date]) -> pd.DataFrame:
@@ -132,7 +132,8 @@ def dataset(sources: Sources, deliveries: Iterable[date]) -> pd.DataFrame:
     rows = pd.concat(frames, ignore_index=True)
     # The target is the future by definition: it is joined from all prices, never a feature.
     target = sources.prices.frame[[*KEYS, TARGET]]
-    return rows.merge(target, on=list(KEYS), how="left")
+    rows = rows.merge(target, on=list(KEYS), how="left")
+    return rows.assign(zone=rows["zone"].astype(ZONE_TYPE))
 
 
 def _skeleton(delivery: date, issue: datetime) -> pd.DataFrame:

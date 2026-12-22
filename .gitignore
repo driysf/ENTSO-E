@@ -28,3 +28,6 @@ transform/dbt_packages/
 # Soak test output (make soak)
 .soak*/
 /screenshots/
+
+# MLflow's default local store, if a run ever starts without a tracking URI
+mlruns/
