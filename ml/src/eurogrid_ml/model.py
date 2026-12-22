@@ -37,8 +37,9 @@ class Variant:
 VARIANTS = tuple(
     Variant(target, features) for features in (FIRST_FEATURES, FEATURES) for target in ANCHORS
 )
-# The one the validation window chose, and the only one the holdout runs.
-CHOSEN = Variant("raw")
+# The one the validation window chose, and the only one the holdout runs: the lowest MAE, 3 % below
+# the raw price with the same features and 1.2 % below the change from the 7-day mean (ADR 0015).
+CHOSEN = Variant("vs_d1")
 
 # Fixed before the backtest, not tuned on its test months. L1, because MAE is the headline metric
 # and price spikes would pull an L2 fit.

@@ -62,6 +62,18 @@ than a residual target, and the step-2 features simpler than the new ones. The v
 - New features, each tried with every target: `d1_is_holiday` and `d7_is_holiday` (the anchor days, Sundays counted
   as holidays) and Italy-wide lead-2 weather (the mean wind at 100 m and radiation of the seven zones) on every row.
 
+Chosen: **the change from yesterday (c), with the new features**. Validation MAE, as a ratio to the first
+backtest's model (raw price, first features) on the same months:
+
+| Target | First features | New features |
+|---|---|---|
+| (a) raw price | 1.000 | 0.976 |
+| (b) minus the 7-day mean | 0.989 | 0.958 |
+| (c) minus yesterday's price | 0.977 | **0.946** |
+
+Skill on the validation window goes from 0.14 to 0.19 against yesterday and from 0.32 to 0.36 against last week.
+Each change helps on its own and they add up; (c) beats (b) by 1.2 %, just over the rule's margin.
+
 The holdout is not pristine: its months were in the first backtest's report, with target (a), and the variants were
 proposed after reading that report. It is unseen for every new variant, and no choice is made on it.
 
