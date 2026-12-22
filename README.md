@@ -220,7 +220,8 @@ authentication, and ENTSO-E data must not be republished ([ADR 0014](docs/adr/00
   [ENTSO-E silver and gold](docs/adr/0011-entsoe-silver-gold.md),
   [quality checks and alerting](docs/adr/0012-quality-and-alerting.md),
   [silver meter readings](docs/adr/0013-silver-meter-readings.md),
-  [local dashboard](docs/adr/0014-local-dashboard.md)
+  [local dashboard](docs/adr/0014-local-dashboard.md),
+  [day-ahead price forecast](docs/adr/0015-day-ahead-price-forecast.md) ([spec](docs/ml-spec.md))
 
 ## Data sources
 - Electricity: **source: [ENTSO-E Transparency Platform](https://transparency.entsoe.eu/)**. Day-ahead prices,
