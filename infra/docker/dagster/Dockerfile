@@ -9,6 +9,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY dashboard/pyproject.toml dashboard/
 COPY ingestion/pyproject.toml ingestion/
+COPY ml/pyproject.toml ml/
 COPY orchestration/pyproject.toml orchestration/
 COPY streaming/pyproject.toml streaming/
 COPY transform/pyproject.toml transform/
@@ -16,6 +17,7 @@ RUN uv sync --frozen --all-packages --no-dev --no-install-workspace
 
 COPY dashboard dashboard
 COPY ingestion ingestion
+COPY ml ml
 COPY orchestration orchestration
 COPY streaming streaming
 COPY transform transform

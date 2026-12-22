@@ -19,7 +19,7 @@ dev = [
 package = false
 
 [tool.uv.workspace]
-members = ["dashboard", "ingestion", "orchestration", "streaming", "transform"]
+members = ["dashboard", "ingestion", "ml", "orchestration", "streaming", "transform"]
 
 [tool.uv.sources]
 eurogrid-ingestion = { workspace = true }
@@ -39,9 +39,9 @@ select = ["E", "F", "I", "UP", "B", "SIM", "PTH", "DTZ", "S", "RUF"]
 
 [tool.mypy]
 strict = true
-files = ["dashboard/src", "ingestion/src", "orchestration/src", "streaming/src", "tests"]
+files = ["dashboard/src", "ingestion/src", "ml/src", "orchestration/src", "streaming/src", "tests"]
 explicit_package_bases = true
-mypy_path = ["dashboard/src", "ingestion/src", "orchestration/src", "streaming/src"]
+mypy_path = ["dashboard/src", "ingestion/src", "ml/src", "orchestration/src", "streaming/src"]
 
 [[tool.mypy.overrides]]
 module = ["pyarrow.*", "defusedxml.*", "jsonschema.*", "py4j.*", "pandas.*", "plotly.*"] # ship no type information

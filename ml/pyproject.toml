@@ -1,0 +1,13 @@
+[project]
+name = "eurogrid-ml"
+version = "0.1.0"
+description = "Day-ahead price forecast: as-of features, baselines, model and backtest"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "duckdb==2.0.1", # the same as dbt's, so the Iceberg extension behaves the same
+    "pandas>=2.2",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

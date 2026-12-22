@@ -24,7 +24,7 @@ constants in `eurogrid_ml.availability`, and the feature builder filters on them
 | Source (`gold`/`silver` table) | One row is | Available from | Why | Latest usable at the issue time |
 |---|---|---|---|---|
 | Day-ahead prices (`zone_hourly`) | an hour of Rome day X | X-1, 16:00 UTC | Published at about 14:00 UTC; fetched at 15:30 UTC | All of D-1 |
-| Actual load, generation (`zone_hourly`) | an hour of UTC day X | X+1, 07:00 UTC | Fetched at 06:00 and 06:15 UTC for the UTC day before | All of D-2 (Rome); D-1 not at all |
+| Actual load, generation (`zone_hourly`) | an hour of UTC day X | X+1, 07:00 UTC | Fetched at 06:00 and 06:15 UTC for the UTC day before | All of D-2 (Rome), and the hour or two of D-1 that fall in UTC day D-2 |
 | Weather forecast, lead 2 (`weather_forecast_hourly`) | an hour of UTC day X | X-1, 07:00 UTC | The run of two days before the hour; fetched at 06:45 UTC for up to tomorrow | All of D |
 | Observed weather, ERA5 | | about 6 days late | (ADR 0005) | Not used: forecasts only |
 

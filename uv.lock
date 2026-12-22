@@ -12,6 +12,7 @@ members = [
     "eurogrid-dashboard",
     "eurogrid-ingestion",
     "eurogrid-lakehouse",
+    "eurogrid-ml",
     "eurogrid-orchestration",
     "eurogrid-streaming",
     "eurogrid-transform",
@@ -680,6 +681,21 @@ dev = [
     { name = "pyiceberg", extras = ["sql-sqlite"], specifier = ">=0.12" },
     { name = "pytest", specifier = ">=9.2" },
     { name = "ruff", specifier = ">=0.17" },
+]
+
+[[package]]
+name = "eurogrid-ml"
+version = "0.1.0"
+source = { editable = "ml" }
+dependencies = [
+    { name = "duckdb" },
+    { name = "pandas" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "duckdb", specifier = "==2.0.1" },
+    { name = "pandas", specifier = ">=2.2" },
 ]
 
 [[package]]

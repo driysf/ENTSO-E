@@ -3,6 +3,7 @@
 !uv.lock
 !dashboard
 !ingestion
+!ml
 !orchestration
 !quality
 !streaming
