@@ -6,6 +6,13 @@ from dagster_dbt import DbtCliResource
 from eurogrid_orchestration.assets import ASSETS
 from eurogrid_orchestration.checks import CHECK_SCHEDULE, CHECKS, check_tables
 from eurogrid_orchestration.dbt import AUTOMATION, DBT_PROJECT, build_meter_models, dbt_models
+from eurogrid_orchestration.forecasting import (
+    EVALUATION_AUTOMATION,
+    FORECAST_ASSETS,
+    FORECAST_CHECKS,
+    FORECAST_JOBS,
+    FORECAST_SCHEDULES,
+)
 from eurogrid_orchestration.maintenance import (
     COMPACT_METER_SCHEDULE,
     MAINTENANCE_SCHEDULES,
@@ -24,8 +31,8 @@ from eurogrid_orchestration.stream_checks import (
 )
 
 defs = Definitions(
-    assets=[*ASSETS, dbt_models, READINGS],
-    asset_checks=[*CHECKS, stream_checks],
+    assets=[*ASSETS, dbt_models, READINGS, *FORECAST_ASSETS],
+    asset_checks=[*CHECKS, stream_checks, *FORECAST_CHECKS],
     resources={**RESOURCES, "dbt": DbtCliResource(project_dir=DBT_PROJECT)},
     jobs=[
         compact_streaming,
@@ -33,6 +40,7 @@ defs = Definitions(
         maintain_lakehouse,
         check_tables,
         check_stream,
+        *FORECAST_JOBS,
     ],
     schedules=[
         *SCHEDULES,
@@ -41,6 +49,7 @@ defs = Definitions(
         STREAM_CHECK_SCHEDULE,
         build_meter_models,
         COMPACT_METER_SCHEDULE,
+        *FORECAST_SCHEDULES,
     ],
-    sensors=[AUTOMATION, alert_on_failed_runs, alert_on_checks],
+    sensors=[AUTOMATION, EVALUATION_AUTOMATION, alert_on_failed_runs, alert_on_checks],
 )

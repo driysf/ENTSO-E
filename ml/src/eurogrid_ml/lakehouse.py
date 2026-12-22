@@ -1,8 +1,10 @@
 """Read the forecast's sources from the lakehouse, through DuckDB."""
 
 import os
+from datetime import datetime
 
 import duckdb
+import pandas as pd
 
 from eurogrid_ml.features import Sources
 
@@ -57,6 +59,26 @@ def sources(connection: duckdb.DuckDBPyConnection) -> Sources:
         connection.execute(ACTUALS).df(),
         connection.execute(WEATHER).df(),
     )
+
+
+class Lakehouse:
+    """What the daily forecast reads, on one connection."""
+
+    def __init__(self, connection: duckdb.DuckDBPyConnection) -> None:
+        self.connection = connection
+
+    def sources(self) -> Sources:
+        """Every row of the forecast's sources."""
+        return sources(self.connection)
+
+    def prices(self, start: datetime, end: datetime) -> pd.DataFrame:
+        """The prices of the hours from start to end: zone, ts_utc, price_eur_mwh."""
+        query = f"{PRICES_OF_HOURS} where ts_utc >= ? and ts_utc < ? and price_eur_mwh is not null"
+        frame: pd.DataFrame = self.connection.execute(query, [start, end]).df()
+        return frame
+
+
+PRICES_OF_HOURS = "select zone, ts_utc, price_eur_mwh from lakehouse.gold.zone_hourly"
 
 
 def _quote(text: str) -> str:

@@ -23,6 +23,7 @@ members = ["dashboard", "ingestion", "ml", "orchestration", "streaming", "transf
 
 [tool.uv.sources]
 eurogrid-ingestion = { workspace = true }
+eurogrid-ml = { workspace = true }
 eurogrid-streaming = { workspace = true }
 
 [tool.ruff]

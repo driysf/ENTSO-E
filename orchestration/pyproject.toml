@@ -9,6 +9,7 @@ dependencies = [
     "dagster-postgres>=0.29",
     "dagster-webserver>=1.13",
     "eurogrid-ingestion",
+    "eurogrid-ml", # the daily price forecast and its monthly retraining (ADR 0015)
     "eurogrid-streaming", # Spark, the catalog settings and Kafka: maintenance and stream checks
 ]
 

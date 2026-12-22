@@ -8,6 +8,7 @@ from eurogrid_ingestion.entsoe.client import REQUESTS_PER_MINUTE, EntsoeClient
 from eurogrid_ingestion.http import HttpFetcher
 from eurogrid_ingestion.landing import LandingArea
 from eurogrid_ingestion.open_meteo.client import OpenMeteoClient
+from eurogrid_ml import lakehouse
 from pyiceberg.catalog import Catalog
 
 
@@ -38,9 +39,16 @@ def open_meteo(context: InitResourceContext) -> OpenMeteoClient:
     return OpenMeteoClient(context.resources.landing, HttpFetcher())
 
 
+@resource
+def forecast_inputs(_: InitResourceContext) -> lakehouse.Lakehouse:
+    """The price forecast's reads, through DuckDB. Opened only by the runs that need it."""
+    return lakehouse.Lakehouse(lakehouse.connect())
+
+
 RESOURCES: dict[str, ResourceDefinition] = {
     "catalog": catalog,
     "landing": landing,
     "entsoe": entsoe,
     "open_meteo": open_meteo,
+    "forecast_inputs": forecast_inputs,
 }
