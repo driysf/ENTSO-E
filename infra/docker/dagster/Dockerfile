@@ -1,9 +1,10 @@
 FROM python:3.12-slim AS base
-# LightGBM's wheel needs the GNU OpenMP runtime (ADR 0015).
-RUN apt-get update && apt-get install --yes --no-install-recommends libgomp1 \
-    && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 ENV UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 UV_NO_CACHE=1 PATH=/app/.venv/bin:$PATH
+# Every member but ml: LightGBM and MLflow go only into the images that train or forecast (ADR 0015).
+ENV APP_PACKAGES="--package eurogrid-dashboard --package eurogrid-ingestion --package eurogrid-orchestration --package eurogrid-streaming --package eurogrid-transform"
+# What those images add: the GNU OpenMP runtime that LightGBM's wheel needs, and the ml member.
+ENV INSTALL_ML="apt-get update && apt-get install --yes --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/* && uv sync --frozen --all-packages --no-dev"
 # Downloaded at build time, so that an image always runs the extensions it was tested with.
 ENV INSTALL_DUCKDB_EXTENSIONS="import duckdb; duckdb.execute('INSTALL iceberg; INSTALL httpfs; INSTALL avro')"
 WORKDIR /app
@@ -16,7 +17,7 @@ COPY ml/pyproject.toml ml/
 COPY orchestration/pyproject.toml orchestration/
 COPY streaming/pyproject.toml streaming/
 COPY transform/pyproject.toml transform/
-RUN uv sync --frozen --all-packages --no-dev --no-install-workspace
+RUN uv sync --frozen --no-dev --no-install-workspace $APP_PACKAGES
 
 COPY dashboard dashboard
 COPY ingestion ingestion
@@ -24,7 +25,7 @@ COPY ml ml
 COPY orchestration orchestration
 COPY streaming streaming
 COPY transform transform
-RUN uv sync --frozen --all-packages --no-dev
+RUN uv sync --frozen --no-dev $APP_PACKAGES
 
 # Java and the jars that PySpark does not include. Their versions belong to the PySpark version.
 FROM base AS spark-base
@@ -52,7 +53,7 @@ ENV CONTRACT_FILE=/app/quality/contracts/meter-reading.v1.schema.json CHECKPOINT
 CMD ["python", "-m", "eurogrid_streaming.bronze"]
 
 FROM spark-base AS test
-RUN uv sync --frozen --all-packages && python -c "$INSTALL_DUCKDB_EXTENSIONS"
+RUN sh -c "$INSTALL_ML" && uv sync --frozen --all-packages && python -c "$INSTALL_DUCKDB_EXTENSIONS"
 COPY quality quality
 COPY tests tests
 
@@ -73,6 +74,7 @@ EXPOSE 8501
 CMD ["python", "-m", "eurogrid_dashboard.serve"]
 
 FROM base AS ml
+RUN sh -c "$INSTALL_ML"
 # /mlflow holds the SQLite file of the runs; a new volume takes its owner from here.
 RUN useradd --create-home ml && install -d -o ml /mlflow
 USER ml
@@ -80,6 +82,8 @@ RUN python -c "$INSTALL_DUCKDB_EXTENSIONS"
 CMD ["python", "-m", "eurogrid_ml.backtest"]
 
 FROM spark-base AS dagster
+# The daily forecast and the monthly retraining run here.
+RUN sh -c "$INSTALL_ML"
 ENV DAGSTER_HOME=/opt/dagster
 # dbt writes its artifacts next to the project.
 RUN useradd --create-home dagster && install -d -o dagster /opt/dagster && chown -R dagster transform

@@ -98,8 +98,9 @@ On the lakehouse of 22 December 2026 (2025-01-01 to 2026-12-22), in the `ml` con
 ## Consequences
 - The backtest measures what the daily job can do, within the limits below.
 - The forecasts and backtest predictions are derived from ENTSO-E data: they stay in the local lakehouse and MLflow.
-- Every image of the workspace now carries LightGBM and MLflow (ADR 0001 installs all members in the base image), about
-  0.45 GB more, and the base image gains `libgomp1`, which LightGBM needs.
+- LightGBM, MLflow and `libgomp1` (which LightGBM needs) go only into the images that train or forecast: `ml` and
+  `dagster`, about 0.45 GB more each, and the test image. The base image installs every other member (ADR 0001), so
+  the dashboard, simulator and Spark images stay as they were.
 - `.env` needs a third SeaweedFS key, `ML_S3_ACCESS_KEY` and `ML_S3_SECRET_KEY`.
 - Known limits, stated rather than fixed now:
   - No gas price (TTF, PSV), the main driver of Italian prices; lagged prices capture it only in part and late.
