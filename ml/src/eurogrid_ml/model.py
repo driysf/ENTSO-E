@@ -6,7 +6,14 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 
-from eurogrid_ml.features import CATEGORICAL, FEATURES, FIRST_FEATURES, TARGET, ZONE_TYPE
+from eurogrid_ml.features import (
+    CATEGORICAL,
+    CHALLENGER_FEATURES,
+    FEATURES,
+    FIRST_FEATURES,
+    TARGET,
+    ZONE_TYPE,
+)
 
 # What the model forecasts: the price itself, or its difference from an anchor, a feature that is
 # added back. Trees cannot forecast a level they have not seen; a difference they may have.
@@ -30,7 +37,8 @@ class Variant:
 
     @property
     def name(self) -> str:
-        return self.target if self.features == FEATURES else f"{self.target}, first features"
+        suffix = {FEATURES: "", FIRST_FEATURES: ", first features"}
+        return self.target + suffix.get(self.features, ", with the load forecast")
 
 
 # Every variant compared on the validation window (ADR 0015).
@@ -40,6 +48,8 @@ VARIANTS = tuple(
 # The one the validation window chose, and the only one the holdout runs: the lowest MAE, 3 % below
 # the raw price with the same features and 1.2 % below the change from the 7-day mean (ADR 0015).
 CHOSEN = Variant("vs_d1")
+# On trial next to the champion on the live days, which decide (ADR 0016).
+CHALLENGER: Variant | None = Variant("vs_d1", CHALLENGER_FEATURES)
 
 # Fixed before the backtest, not tuned on its test months. L1, because MAE is the headline metric
 # and price spikes would pull an L2 fit.

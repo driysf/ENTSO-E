@@ -6,7 +6,7 @@ import pytest
 from eurogrid_ml import model
 from eurogrid_ml.days import delivery_hours
 from eurogrid_ml.features import ZONES, Sources, dataset
-from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill
+from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill, versus
 from eurogrid_ml.registry import Champion
 
 from tests.ml.conftest import value
@@ -64,3 +64,44 @@ def test_skill_against_both_baselines() -> None:
     assert scores["n"] == 1
     assert scores["skill_yesterday"] == pytest.approx(0.5)
     assert scores["skill_last_week"] == pytest.approx(0.75)
+
+
+@pytest.fixture(scope="module")
+def challenger(sources: Sources) -> Champion:
+    days = pd.date_range("2026-04-01", "2026-05-31").date
+    variant = model.CHALLENGER
+    assert variant is not None
+    booster = model.train(dataset(sources, days), variant, rounds=5)
+    return Champion(booster, "4", variant, date(2026, 5, 31))
+
+
+def test_the_challenger_forecasts_next_to_the_champion(
+    sources: Sources, champion: Champion, challenger: Champion
+) -> None:
+    rows = forecast(sources, DELIVERY, champion, NOW, challenger)
+    assert (rows["challenger_version"] == "4").all()
+    assert rows[COLUMNS["challenger"]].notna().all()
+    alone = forecast(sources, DELIVERY, champion, NOW)
+    assert alone["challenger_version"].isna().all()
+    assert alone[COLUMNS["challenger"]].isna().all()
+
+
+def test_a_challenger_trained_on_the_day_sits_it_out(
+    sources: Sources, champion: Champion, challenger: Champion
+) -> None:
+    late = Champion(challenger.booster, "5", challenger.variant, DELIVERY)
+    rows = forecast(sources, DELIVERY, champion, NOW, late)
+    assert rows[COLUMNS["challenger"]].isna().all()
+    assert rows[COLUMNS["forecast"]].notna().all()
+
+
+def test_versus_compares_the_hours_both_forecast() -> None:
+    rows = pd.DataFrame(
+        {
+            "delivery_date": [DELIVERY] * 3,
+            "price_eur_mwh": [10.0, 20.0, 30.0],
+            COLUMNS["forecast"]: [12.0, 22.0, 0.0],  # errors 2, 2 (and 30, without a challenger)
+            COLUMNS["challenger"]: [11.0, 21.0, np.nan],  # errors 1, 1
+        }
+    )
+    assert versus(rows) == {"hours": 2, "days": 1, "mae_champion": 2.0, "mae_challenger": 1.0}

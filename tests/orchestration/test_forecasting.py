@@ -29,10 +29,11 @@ class Inputs:
     """The lakehouse, from synthetic frames of September to December 2026."""
 
     def __init__(self, last_price: date = DELIVERY) -> None:
-        prices, actuals, weather = frames(date(2026, 9, 1), date(2026, 12, 31))
+        prices, actuals, weather, load_forecast = frames(date(2026, 9, 1), date(2026, 12, 31))
         self.all_prices = prices
         local_day = prices["ts_utc"].dt.tz_convert("Europe/Rome").dt.date
-        self.known = Sources.of(prices[local_day <= last_price], actuals, weather)
+        known = prices[local_day <= last_price]
+        self.known = Sources.of(known, actuals, weather, load_forecast)
 
     def sources(self) -> Sources:
         return self.known
@@ -98,6 +99,10 @@ def test_retrain_forecast_and_evaluate(
     assert len(stored) == 7 * 24
     assert (stored["model_version"] == champion.version).all()
     assert stored[COLUMNS["forecast"]].notna().all()
+    trial = registry.challenger()
+    assert trial is not None
+    assert (stored["challenger_version"] == trial.version).all()
+    assert stored[COLUMNS["challenger"]].notna().all()
 
     # The evaluation waits for the prices, then scores every hour.
     result = run(forecasting.price_forecast_evaluation, catalog, inputs, str(DELIVERY))
@@ -109,7 +114,9 @@ def test_retrain_forecast_and_evaluate(
     assert evaluated["price_eur_mwh"].notna().all()
 
 
-def evaluations(catalog: Catalog, days: int, forecast_error: float) -> None:
+def evaluations(
+    catalog: Catalog, days: int, forecast_error: float, challenger_error: float | None = None
+) -> None:
     """`days` evaluated days, the model off by `forecast_error` and last week's price by 1."""
     for offset in range(days):
         day = DELIVERY - timedelta(days=offset)
@@ -125,6 +132,10 @@ def evaluations(catalog: Catalog, days: int, forecast_error: float) -> None:
                 COLUMNS["last_week"]: 51.0,
                 "price_eur_mwh": 50.0,
                 "evaluated_at": pd.Timestamp(ISSUE),
+                "challenger_version": None if challenger_error is None else "2",
+                COLUMNS["challenger"]: None
+                if challenger_error is None
+                else 50.0 + challenger_error,
             }
         )
         forecasting.EVALUATION_TABLE.replace_day(catalog, day, rows)
@@ -170,3 +181,58 @@ def test_the_forecast_runs_at_10_rome_time_for_tomorrow() -> None:
 def test_the_retraining_runs_on_the_first_of_each_month() -> None:
     schedule = defs.resolve_schedule_def("price_model_monthly")
     assert (schedule.cron_schedule, schedule.execution_timezone) == ("0 6 1 * *", "Europe/Rome")
+
+
+def test_a_table_of_the_first_day_gains_the_challenger_columns(catalog: Catalog) -> None:
+    """gold.price_forecast was created before the challenger: its columns are added at the end."""
+    old = {
+        name: kind
+        for name, kind in forecasting.FORECAST_TABLE.columns.items()
+        if "challenger" not in name
+    }
+    before = forecasting.GoldTable("price_forecast", old, forecasting.FORECAST_TABLE.optional)
+    first = pd.DataFrame(
+        {
+            "zone": ["IT_NORTH"],
+            "ts_utc": [pd.Timestamp("2026-12-22 23:00Z")],
+            "delivery_date": [DELIVERY],
+            "issue_time": [pd.Timestamp(ISSUE)],
+            "model_version": ["1"],
+            COLUMNS["forecast"]: [50.0],
+            COLUMNS["yesterday"]: [49.0],
+            COLUMNS["last_week"]: [48.0],
+            "created_at": [pd.Timestamp(ISSUE)],
+        }
+    )
+    before.replace_day(catalog, DELIVERY, first)
+    later = first.assign(
+        delivery_date=DELIVERY + timedelta(days=1),
+        challenger_version="2",
+        **{COLUMNS["challenger"]: 51.0},
+    )
+    forecasting.FORECAST_TABLE.replace_day(catalog, DELIVERY + timedelta(days=1), later)
+
+    stored = forecasting.FORECAST_TABLE.days(catalog, DELIVERY, DELIVERY + timedelta(days=1))
+    assert list(stored.columns) == list(forecasting.FORECAST_TABLE.columns)
+    assert stored.sort_values("delivery_date")[COLUMNS["challenger"]].isna().tolist() == [
+        True,
+        False,
+    ]
+
+
+def test_rows_of_another_day_are_refused(catalog: Catalog) -> None:
+    rows = pd.DataFrame({"delivery_date": [DELIVERY]})
+    with pytest.raises(ValueError, match="rows of other days"):
+        forecasting.FORECAST_TABLE.replace_day(catalog, DELIVERY + timedelta(days=1), rows)
+
+
+def test_the_trial_reports_both_maes_and_never_fails(catalog: Catalog) -> None:
+    assert forecasting.compare_challenger(catalog, DELIVERY).description == (
+        "No day forecast by both yet"
+    )
+    evaluations(catalog, 30, forecast_error=2.0, challenger_error=1.0)
+    result = forecasting.compare_challenger(catalog, DELIVERY)
+    assert result.passed
+    assert result.metadata["days"].value == forecasting.TRIAL_DAYS
+    assert result.metadata["mae_ratio"].value == pytest.approx(0.5)
+    assert "can decide" in (result.description or "")

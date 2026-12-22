@@ -38,6 +38,12 @@ where lead_days = 2
 """
 
 
+LOAD_FORECAST = """
+select zone, ts_utc, load_forecast_mw as load_forecast, arrived_at
+from lakehouse.silver.load_forecast_hourly
+"""
+
+
 def connect(env: dict[str, str] | None = None) -> duckdb.DuckDBPyConnection:
     """Attach the Iceberg catalog as `lakehouse`, read-only."""
     env = dict(os.environ) if env is None else env
@@ -54,10 +60,15 @@ def connect(env: dict[str, str] | None = None) -> duckdb.DuckDBPyConnection:
 
 def sources(connection: duckdb.DuckDBPyConnection) -> Sources:
     """Every row of the three sources, with their publication rules."""
+    try:
+        load_forecast = connection.execute(LOAD_FORECAST).df()
+    except duckdb.CatalogException:  # not loaded yet: the challenger forecasts without it
+        load_forecast = None
     return Sources.of(
         connection.execute(PRICES).df(),
         connection.execute(ACTUALS).df(),
         connection.execute(WEATHER).df(),
+        load_forecast,
     )
 
 

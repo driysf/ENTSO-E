@@ -135,3 +135,11 @@ def test_the_backtest_is_tracked(
         "scores_of_hard_hours.csv",
     } <= artifacts
     assert client.search_logged_models([experiment.experiment_id])
+
+
+def test_the_challenger_backtests_with_the_load_forecast(rows: pd.DataFrame) -> None:
+    variant = model.CHALLENGER
+    assert variant is not None
+    result = backtest.run(rows, backtest.test_months(rows, 1), variant, rounds=ROUNDS)
+    assert {"load_forecast", "italy_load_forecast"} <= set(result.importance["feature"])
+    assert result.predictions["forecast"].notna().all()

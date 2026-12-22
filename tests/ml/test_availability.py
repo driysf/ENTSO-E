@@ -37,3 +37,13 @@ def test_what_each_source_has_at_the_issue_time_all_year() -> None:
         )
         assert visible(availability.weather, delivery, delivery).all()
         assert not visible(availability.weather, delivery + timedelta(days=1), delivery).all()
+
+
+def test_the_load_forecast_counts_from_its_arrival_or_else_the_issue_time() -> None:
+    ts = pd.Series(pd.to_datetime(["2026-06-17 10:00Z", "2026-06-17 10:00Z"]))
+    arrived = pd.Series(pd.to_datetime(["2026-06-16 07:10Z", "2026-12-22 17:00Z"]))
+    available = availability.load_forecast(ts, arrived)
+    assert list(available) == [
+        pd.Timestamp("2026-06-16 07:10Z"),  # live: when it arrived
+        pd.Timestamp(issue_time(date(2026, 6, 17))),  # backfilled: assumed at the issue time
+    ]

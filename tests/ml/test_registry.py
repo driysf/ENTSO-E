@@ -53,7 +53,8 @@ def test_a_second_run_in_the_same_month_does_nothing(rows: pd.DataFrame, artifac
     decision = registry.retrain(rows, date(2026, 5, 20), ROUNDS, artifacts)
     assert decision.version is None
     assert "nothing to judge" in decision.reason
-    assert len(MlflowClient().search_model_versions(f"name='{registry.MODEL_NAME}'")) == 1
+    versions = MlflowClient().search_model_versions(f"name='{registry.MODEL_NAME}'")
+    assert sorted(v.tags["role"] for v in versions) == ["challenger", "champion"]  # one each
 
 
 @pytest.mark.parametrize(("candidate", "promoted"), [(9.0, True), (10.0, True), (10.5, False)])
@@ -67,13 +68,13 @@ def test_the_champion_moves_only_to_a_model_no_worse_on_the_last_month(
     registry.retrain(rows, date(2026, 5, 1), ROUNDS, artifacts)
     scores(monkeypatch, candidate, 10.0)
     decision = registry.retrain(rows, date(2026, 6, 1), ROUNDS, artifacts)
-    assert (decision.month, decision.version) == ("2026-05", "2")
+    assert (decision.month, decision.version) == ("2026-05", "3")  # 2 is the first challenger
     assert (decision.candidate_mae, decision.champion_mae) == (candidate, 10.0)
     assert decision.promoted is promoted
     champion = registry.champion()
     assert champion is not None
-    assert champion.version == ("2" if promoted else "1")
-    tags = MlflowClient().get_model_version(registry.MODEL_NAME, "2").tags
+    assert champion.version == ("3" if promoted else "1")
+    tags = MlflowClient().get_model_version(registry.MODEL_NAME, "3").tags
     assert tags["decision"] == ("promoted" if promoted else "kept the champion")
     assert tags["trained_until"] == "2026-05-31"
 
@@ -81,3 +82,28 @@ def test_the_champion_moves_only_to_a_model_no_worse_on_the_last_month(
 def test_a_month_without_all_its_prices_is_not_judged(rows: pd.DataFrame, artifacts: str) -> None:
     with pytest.raises(ValueError, match="2026-06 does not have all its prices"):
         registry.retrain(rows, date(2026, 7, 1), ROUNDS, artifacts)
+
+
+def test_the_challenger_is_refit_next_to_the_champion(rows: pd.DataFrame, artifacts: str) -> None:
+    decision = registry.retrain(rows, date(2026, 5, 10), ROUNDS, artifacts)
+    assert decision.challenger_version == "2"
+    trial = registry.challenger()
+    assert trial is not None
+    assert trial.variant == model.CHALLENGER
+    assert trial.trained_until == date(2026, 4, 30)
+    tags = MlflowClient().get_model_version(registry.MODEL_NAME, "2").tags
+    assert tags["role"] == "challenger"
+    # Not twice in a month; and the champion is still the chosen variant.
+    assert registry.retrain(rows, date(2026, 5, 20), ROUNDS, artifacts).challenger_version is None
+    champion = registry.champion()
+    assert champion is not None
+    assert champion.variant == model.CHOSEN
+
+
+def test_without_a_challenger_only_the_champion_is_trained(
+    rows: pd.DataFrame, artifacts: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(model, "CHALLENGER", None)
+    decision = registry.retrain(rows, date(2026, 5, 10), ROUNDS, artifacts)
+    assert decision.challenger_version is None
+    assert registry.challenger() is None

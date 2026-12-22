@@ -54,6 +54,9 @@ FIRST_FEATURES = (
     *(f"{name}_d{lag}" for name in ACTUALS for lag in ACTUAL_LAGS),
 )
 FEATURES = (*FIRST_FEATURES, *LAG_DAYS, *NATIONAL_WEATHER)
+# The TSO's day-ahead load forecast of the zone's hour, and of Italy's: the challenger's (ADR 0016).
+LOAD_FORECAST = ("load_forecast", "italy_load_forecast")
+CHALLENGER_FEATURES = (*FEATURES, *LOAD_FORECAST)
 CATEGORICAL = ("zone",)
 # The naive forecasts, which are features too, so they obey the same rules.
 BASELINES = {"yesterday": "price_d1", "last_week": "price_d7"}
@@ -79,6 +82,15 @@ class Table:
         frame = frame.assign(available_at=rule(frame["ts_utc"]))
         return cls(frame.sort_values("ts_utc", ignore_index=True))
 
+    @classmethod
+    def arrived(cls, frame: pd.DataFrame) -> "Table":
+        """The load forecast's rows, available when they arrived (`availability.load_forecast`)."""
+        frame = frame.assign(ts_utc=pd.to_datetime(frame["ts_utc"], utc=True))
+        frame = frame.assign(
+            available_at=availability.load_forecast(frame["ts_utc"], frame["arrived_at"])
+        )
+        return cls(frame.sort_values("ts_utc", ignore_index=True))
+
     def seen(self, issue: datetime, start: datetime, end: datetime) -> pd.DataFrame:
         """The rows of hours in [start, end) that were available at `issue`.
 
@@ -97,14 +109,27 @@ class Sources:
     prices: Table  # price
     actuals: Table  # load, renewable_share
     weather: Table  # WEATHER, lead-2 forecasts
+    load_forecast: Table  # load_forecast, arrived_at
 
     @classmethod
-    def of(cls, prices: pd.DataFrame, actuals: pd.DataFrame, weather: pd.DataFrame) -> "Sources":
+    def of(
+        cls,
+        prices: pd.DataFrame,
+        actuals: pd.DataFrame,
+        weather: pd.DataFrame,
+        load_forecast: pd.DataFrame | None = None,
+    ) -> "Sources":
         """Sources from plain frames, with the publication rules of `availability`."""
+        if load_forecast is None:
+            load_forecast = pd.DataFrame(
+                {"zone": [], "ts_utc": pd.DatetimeIndex([], tz="UTC"), "load_forecast": []}
+                | {"arrived_at": pd.DatetimeIndex([], tz="UTC")}
+            )
         return cls(
             Table.of(prices, availability.prices),
             Table.of(actuals, availability.actuals),
             Table.of(weather, availability.weather),
+            Table.arrived(load_forecast),
         )
 
 
@@ -127,6 +152,11 @@ def features(sources: Sources, delivery: date) -> pd.DataFrame:
     national = weather.groupby("ts_utc")[list(NATIONAL_WEATHER.values())].mean()
     national.columns = list(NATIONAL_WEATHER)
     rows = rows.merge(national, left_on="ts_utc", right_index=True, how="left")
+
+    forecast = sources.load_forecast.seen(issue, day_start(delivery), end)
+    rows = rows.merge(forecast[[*KEYS, "load_forecast"]], on=list(KEYS), how="left")
+    italy = forecast.groupby("ts_utc")["load_forecast"].sum(min_count=len(ZONES))
+    rows["italy_load_forecast"] = rows["ts_utc"].map(italy).astype(float)
 
     actuals = sources.actuals.seen(issue, start, end)
     for name in ACTUALS:

@@ -10,6 +10,8 @@ from eurogrid_ml.features import WEATHER, ZONES, Sources
 
 FIRST = date(2026, 3, 1)
 LAST = date(2026, 11, 5)  # both clock changes of 2026 inside
+# The history of the load forecast was loaded after the fact: it has no true arrival.
+BACKFILLED = pd.Timestamp("2027-06-01", tz="UTC")
 
 
 def value(zone: str, ts_utc: pd.Series | pd.DatetimeIndex, offset: float = 0) -> np.ndarray:
@@ -19,9 +21,10 @@ def value(zone: str, ts_utc: pd.Series | pd.DatetimeIndex, offset: float = 0) ->
 
 
 def frames(first: date = FIRST, last: date = LAST) -> tuple[pd.DataFrame, ...]:
-    """Prices, actuals and lead-2 weather for every zone and hour of the Rome days first to last."""
+    """Prices, actuals, lead-2 weather and the load forecast for every zone and hour of the Rome
+    days first to last."""
     hours = pd.date_range(day_start(first), day_start(last), freq="h", inclusive="left")
-    prices, actuals, weather = [], [], []
+    prices, actuals, weather, load_forecast = [], [], [], []
     for zone in ZONES:
         prices.append(pd.DataFrame({"zone": zone, "ts_utc": hours, "price": value(zone, hours)}))
         actuals.append(
@@ -40,7 +43,18 @@ def frames(first: date = FIRST, last: date = LAST) -> tuple[pd.DataFrame, ...]:
                 | {name: value(zone, hours, 0.1 * (i + 1)) for i, name in enumerate(WEATHER)}
             )
         )
-    return tuple(pd.concat(parts, ignore_index=True) for parts in (prices, actuals, weather))
+        load_forecast.append(
+            pd.DataFrame(
+                {
+                    "zone": zone,
+                    "ts_utc": hours,
+                    "load_forecast": value(zone, hours, 0.75),
+                    "arrived_at": BACKFILLED,
+                }
+            )
+        )
+    parts = (prices, actuals, weather, load_forecast)
+    return tuple(pd.concat(pieces, ignore_index=True) for pieces in parts)
 
 
 @pytest.fixture(scope="session")

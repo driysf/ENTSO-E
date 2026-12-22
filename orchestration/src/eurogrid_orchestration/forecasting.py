@@ -43,7 +43,7 @@ from dagster import (
 )
 from eurogrid_ml.days import ROME, day_start
 from eurogrid_ml.features import Sources, dataset
-from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill
+from eurogrid_ml.forecast import COLUMNS, LeakError, evaluate, forecast, skill, versus
 from pyiceberg.catalog import Catalog
 from pyiceberg.partitioning import PartitionField, PartitionSpec
 from pyiceberg.schema import Schema
@@ -64,6 +64,7 @@ ZONE_HOURLY = AssetKey(["gold", "zone_hourly"])
 WEATHER = AssetKey(["silver", "weather_forecast_hourly"])
 SKILL_DAYS = 14
 MIN_SKILL_DAYS = 7  # fewer evaluated days than this are not judged
+TRIAL_DAYS = 28  # the live days that decide the challenger (ADR 0016)
 # The UTC days a forecast reads: a week of lags before the delivery day, and the day itself.
 LOOKBACK = TimeWindowPartitionMapping(
     start_offset=-9, end_offset=0, allow_nonexistent_upstream_partitions=True
@@ -100,12 +101,18 @@ class GoldTable:
 
     def replace_day(self, catalog: Catalog, day: date, rows: pd.DataFrame) -> None:
         """Replace the rows of a delivery day, in one commit: a rerun gives the same table."""
+        if set(rows["delivery_date"]) - {day}:
+            raise ValueError(f"rows of other days than {day}: they would not be replaced")
         catalog.create_namespace_if_not_exists("gold")
         field_id = self.schema.find_field("delivery_date").field_id
         spec = PartitionSpec(PartitionField(field_id, 1000, IdentityTransform(), "delivery_date"))
         table = catalog.create_table_if_not_exists(
             self.identifier, schema=self.schema, partition_spec=spec
         )
+        if table.schema().as_struct() != self.schema.as_struct():
+            # New columns are optional and added at the end; nothing else may change (ADR 0016).
+            with table.update_schema() as update:
+                update.union_by_name(self.schema)
         data = pa.Table.from_pandas(
             rows[list(self.columns)], schema=self.schema.as_arrow(), preserve_index=False
         )
@@ -127,16 +134,30 @@ _KEYS: dict[str, PrimitiveType] = {
     "issue_time": TimestamptzType(),
     "model_version": StringType(),
 }
-_FORECASTS: dict[str, PrimitiveType] = dict.fromkeys(COLUMNS.values(), DoubleType())
+_FORECASTS: dict[str, PrimitiveType] = {
+    COLUMNS[name]: DoubleType() for name in ("forecast", "yesterday", "last_week")
+}
+# Added on 2026-12-22, after the first day: at the end, and empty without a challenger.
+_CHALLENGER: dict[str, PrimitiveType] = {
+    "challenger_version": StringType(),
+    COLUMNS["challenger"]: DoubleType(),
+}
+_OPTIONAL = frozenset(_FORECASTS) | frozenset(_CHALLENGER)  # missing where an input is
 FORECAST_TABLE = GoldTable(
     "price_forecast",
-    {**_KEYS, **_FORECASTS, "created_at": TimestamptzType()},
-    optional=frozenset(_FORECASTS),  # missing where an input is (a gap in the prices)
+    {**_KEYS, **_FORECASTS, "created_at": TimestamptzType(), **_CHALLENGER},
+    optional=_OPTIONAL,
 )
 EVALUATION_TABLE = GoldTable(
     "price_forecast_evaluation",
-    {**_KEYS, **_FORECASTS, "price_eur_mwh": DoubleType(), "evaluated_at": TimestamptzType()},
-    optional=frozenset(_FORECASTS),
+    {
+        **_KEYS,
+        **_FORECASTS,
+        "price_eur_mwh": DoubleType(),
+        "evaluated_at": TimestamptzType(),
+        **_CHALLENGER,
+    },
+    optional=_OPTIONAL,
 )
 
 
@@ -165,6 +186,7 @@ def price_model(context: AssetExecutionContext) -> MaterializeResult[None]:
         "promoted": decision.promoted,
         "reason": decision.reason,
         "version": decision.version or "none",
+        "challenger_version": decision.challenger_version or "none",
     }
     for name in ("candidate_mae", "champion_mae"):
         value = getattr(decision, name)
@@ -198,7 +220,13 @@ def price_forecast(context: AssetExecutionContext) -> MaterializeResult[None]:
     if champion is None:
         raise Failure("No champion in MLflow yet: materialize ml/price_model first")
     try:
-        rows = forecast(context.resources.forecast_inputs.sources(), delivery, champion, _now())
+        contender = registry.challenger()
+    except Exception:  # the challenger must never stop the champion's forecast
+        context.log.exception("Could not load the challenger: forecasting without it")
+        contender = None
+    sources = context.resources.forecast_inputs.sources()
+    try:
+        rows = forecast(sources, delivery, champion, _now(), contender)
     except LeakError as error:
         raise Failure(str(error), allow_retries=False) from error
     FORECAST_TABLE.replace_day(context.resources.catalog, delivery, rows)
@@ -210,6 +238,8 @@ def price_forecast(context: AssetExecutionContext) -> MaterializeResult[None]:
             "rows": len(rows),
             "model_version": champion.version,
             "missing_forecasts": int(rows[COLUMNS["forecast"]].isna().sum()),
+            "challenger_version": contender.version if contender else "none",
+            "missing_challenger_forecasts": int(rows[COLUMNS["challenger"]].isna().sum()),
             "made_after_issue_time": late,
         }
     )
@@ -276,6 +306,41 @@ def price_forecast_evaluation(context: AssetExecutionContext) -> MaterializeResu
 )
 def skill_vs_last_week(context: AssetCheckExecutionContext) -> AssetCheckResult:
     return judge_skill(context.resources.catalog, _now().date())
+
+
+@asset_check(
+    asset=price_forecast_evaluation,
+    name="challenger_vs_champion",
+    required_resource_keys={"catalog"},
+    description=(
+        f"The challenger's MAE against the champion's over the last {TRIAL_DAYS} evaluated days. "
+        "Reported, never failing: it decides whether the challenger replaces the chosen variant "
+        "(ADR 0016)."
+    ),
+)
+def challenger_vs_champion(context: AssetCheckExecutionContext) -> AssetCheckResult:
+    return compare_challenger(context.resources.catalog, _now().date())
+
+
+def compare_challenger(catalog: Catalog, today: date) -> AssetCheckResult:
+    """The trial so far: both MAEs over the last TRIAL_DAYS days that both forecast."""
+    first = today - timedelta(days=TRIAL_DAYS * 2)
+    rows = EVALUATION_TABLE.days(catalog, first, today + timedelta(days=1))
+    rows = rows.dropna(subset=[COLUMNS["challenger"]])
+    days = sorted(rows["delivery_date"].unique())[-TRIAL_DAYS:]
+    trial = versus(rows[rows["delivery_date"].isin(days)])
+    if not trial["hours"]:
+        return AssetCheckResult(passed=True, description="No day forecast by both yet")
+    ratio = trial["mae_challenger"] / trial["mae_champion"]
+    verdict = "can decide" if trial["days"] >= TRIAL_DAYS else f"decides at {TRIAL_DAYS} days"
+    return AssetCheckResult(
+        passed=True,
+        description=(
+            f"Over {trial['days']:.0f} days the challenger's MAE is {ratio:.3f} times the "
+            f"champion's ({verdict})"
+        ),
+        metadata={**trial, "mae_ratio": ratio},
+    )
 
 
 def judge_skill(catalog: Catalog, today: date) -> AssetCheckResult:
@@ -350,6 +415,6 @@ EVALUATION_AUTOMATION = AutomationConditionSensorDefinition(
     default_status=DefaultSensorStatus.RUNNING,
 )
 FORECAST_ASSETS = [price_model, price_forecast, price_forecast_evaluation]
-FORECAST_CHECKS = [skill_vs_last_week]
+FORECAST_CHECKS = [skill_vs_last_week, challenger_vs_champion]
 FORECAST_JOBS = [forecast_job, retrain_job]
 FORECAST_SCHEDULES = [forecast_daily, retrain_monthly]

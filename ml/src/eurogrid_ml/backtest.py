@@ -3,6 +3,7 @@
     python -m eurogrid_ml.backtest --window validation [--target vs_d1] [--first-features]
     python -m eurogrid_ml.backtest --compare
     python -m eurogrid_ml.backtest --window holdout
+    python -m eurogrid_ml.backtest --challenger
 
 runs it on the lakehouse and tracks it in MLflow: one run per variant, with a nested run per test
 month. Variants are compared on the validation window only; the holdout runs the chosen one
@@ -240,9 +241,16 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--target", choices=sorted(model.ANCHORS), default=model.CHOSEN.target)
     parser.add_argument("--first-features", action="store_true", help="the first backtest's")
     parser.add_argument("--compare", action="store_true", help="every variant, on validation")
+    parser.add_argument(
+        "--challenger", action="store_true", help="model.CHALLENGER: a first look, not a choice"
+    )
     parser.add_argument("--rounds", type=int, default=model.ROUNDS, help="boosting rounds")
     args = parser.parse_args(argv)
     variant = Variant(args.target, FIRST_FEATURES if args.first_features else FEATURES)
+    if args.challenger:
+        if model.CHALLENGER is None:
+            parser.error("there is no challenger: model.CHALLENGER is None")
+        variant = model.CHALLENGER
     if args.compare and args.window != "validation":
         parser.error("variants are compared on the validation window only")
     if args.window == "holdout" and variant != model.CHOSEN:

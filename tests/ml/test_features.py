@@ -7,6 +7,7 @@ from eurogrid_ml.days import ROME, delivery_hours, issue_time
 from eurogrid_ml.features import (
     BASELINES,
     CALENDAR,
+    CHALLENGER_FEATURES,
     FEATURES,
     LAG_DAYS,
     NATIONAL_WEATHER,
@@ -78,6 +79,46 @@ def test_national_weather_is_the_mean_of_the_zones(sources: Sources) -> None:
         np.testing.assert_allclose(rows[name], expected)
 
 
+def test_the_load_forecast_is_the_zone_and_italy_for_the_hour(sources: Sources) -> None:
+    rows = features(sources, PLAIN_DAY)
+    for zone, ts, forecast, italy in rows[
+        ["zone", "ts_utc", "load_forecast", "italy_load_forecast"]
+    ].itertuples(index=False):
+        hour = pd.DatetimeIndex([ts])
+        assert forecast == value(zone, hour, 0.75)[0]
+        assert italy == pytest.approx(sum(value(z, hour, 0.75)[0] for z in ZONES))
+
+
+def live_load_forecast(arrived_at: str) -> Sources:
+    """The forecast of PLAIN_DAY arrived at `arrived_at`, the history long after."""
+    prices, actuals, weather, load_forecast = frames()
+    rome_day = load_forecast["ts_utc"].dt.tz_convert(ROME).dt.date
+    load_forecast.loc[rome_day == PLAIN_DAY, "arrived_at"] = pd.Timestamp(arrived_at)
+    return Sources.of(prices, actuals, weather, load_forecast)
+
+
+@pytest.mark.parametrize(
+    ("arrived_at", "seen"),
+    [
+        ("2026-06-16 07:30Z", True),  # before the issue time, 08:00 UTC in summer
+        ("2026-06-16 08:30Z", False),  # after it, before the day: it really was late
+    ],
+)
+def test_a_live_load_forecast_counts_from_its_arrival(arrived_at: str, seen: bool) -> None:
+    rows = features(live_load_forecast(arrived_at), PLAIN_DAY)
+    assert rows["load_forecast"].notna().all() == seen
+    assert rows["load_forecast"].isna().all() != seen
+    assert rows["italy_load_forecast"].notna().all() == seen
+
+
+def test_a_load_forecast_missing_in_one_zone_leaves_italy_unknown() -> None:
+    prices, actuals, weather, load_forecast = frames()
+    load_forecast = load_forecast[load_forecast["zone"] != "IT_SARDINIA"]
+    rows = features(Sources.of(prices, actuals, weather, load_forecast), PLAIN_DAY)
+    assert rows["italy_load_forecast"].isna().all()
+    assert rows.loc[rows["zone"] == "IT_NORTH", "load_forecast"].notna().all()
+
+
 def test_actuals_come_from_two_and_seven_days_before(sources: Sources) -> None:
     rows = features(sources, PLAIN_DAY).set_index(["zone", "hour"])
     for lag in (2, 7):
@@ -136,9 +177,9 @@ def test_baselines_are_the_lagged_prices() -> None:
 
 
 def test_missing_data_stays_missing() -> None:
-    prices, actuals, weather = frames()
+    prices, actuals, weather, load_forecast = frames()
     prices = prices[prices["ts_utc"].dt.tz_convert(ROME).dt.date != PLAIN_DAY - timedelta(days=7)]
-    rows = features(Sources.of(prices, actuals, weather), PLAIN_DAY)
+    rows = features(Sources.of(prices, actuals, weather, load_forecast), PLAIN_DAY)
     assert rows["price_d7"].isna().all()
     assert rows["price_d1"].notna().all()
 
@@ -162,7 +203,9 @@ def plant(table: Table, issue: pd.Timestamp, where: str) -> pd.DataFrame:
     frame = table.frame.copy()
     rows = frame["available_at"] > issue if where == "future" else frame["available_at"] <= issue
     values = [
-        column for column in frame.columns if column not in ("zone", "ts_utc", "available_at")
+        column
+        for column in frame.columns
+        if column not in ("zone", "ts_utc", "available_at", "arrived_at")
     ]
     frame.loc[rows, values] = 1e9
     return frame.drop(columns="available_at")
@@ -173,7 +216,7 @@ def planted(sources: Sources, delivery: date, where: str) -> Sources:
     return Sources.of(
         *(
             plant(table, issue, where)
-            for table in (sources.prices, sources.actuals, sources.weather)
+            for table in (sources.prices, sources.actuals, sources.weather, sources.load_forecast)
         )
     )
 
@@ -198,6 +241,6 @@ def test_the_leak_test_can_fail(sources: Sources, delivery: date) -> None:
     """Planting in the rows published before the issue time changes every lagged feature."""
     honest = features(sources, delivery)
     poisoned = features(planted(sources, delivery, "past"), delivery)
-    lagged = [name for name in FEATURES if name not in ("zone", *CALENDAR, *LAG_DAYS)]
+    lagged = [name for name in CHALLENGER_FEATURES if name not in ("zone", *CALENDAR, *LAG_DAYS)]
     for name in lagged:
         assert (honest[name] != poisoned[name]).all(), name
