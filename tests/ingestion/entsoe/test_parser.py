@@ -6,7 +6,12 @@ from decimal import Decimal
 
 import pytest
 from eurogrid_ingestion.entsoe.models import DocumentType
-from eurogrid_ingestion.entsoe.parser import EntsoeParseError, parse_load, parse_prices
+from eurogrid_ingestion.entsoe.parser import (
+    EntsoeParseError,
+    parse_load,
+    parse_load_forecast,
+    parse_prices,
+)
 from eurogrid_ingestion.landing import RawResponse
 from eurogrid_ingestion.zones import Zone
 
@@ -57,6 +62,20 @@ def test_gaps_stay_gaps_when_the_curve_does_not_repeat(xml: Xml, make_raw: MakeR
         (45, Decimal(15300)),
     ]
     assert not any(row.is_filled for row in rows)
+
+
+def test_the_load_forecast_is_parsed_like_the_load(xml: Xml, make_raw: MakeRaw) -> None:
+    rows = parse_load_forecast(make_raw(DocumentType.LOAD_FORECAST, xml("load")))
+    assert [row.load_forecast_mw for row in rows] == [
+        Decimal(15000),
+        Decimal(15100),
+        Decimal(15300),
+    ]
+
+
+def test_the_actual_load_is_not_read_as_the_forecast(xml: Xml, make_raw: MakeRaw) -> None:
+    with pytest.raises(EntsoeParseError, match="expected a A65_A01"):
+        parse_load_forecast(make_raw(LOAD, xml("load")))
 
 
 def test_no_data_gives_no_rows(error_body: Xml, make_raw: MakeRaw) -> None:

@@ -12,9 +12,15 @@ from eurogrid_ingestion.entsoe.models import (
     DayAheadPrice,
     DocumentType,
     GenerationPerType,
+    LoadForecast,
     Observation,
 )
-from eurogrid_ingestion.entsoe.parser import parse_generation, parse_load, parse_prices
+from eurogrid_ingestion.entsoe.parser import (
+    parse_generation,
+    parse_load,
+    parse_load_forecast,
+    parse_prices,
+)
 from eurogrid_ingestion.zones import Zone
 
 from tests.ingestion.entsoe.conftest import GENERATED, raw_response
@@ -41,6 +47,11 @@ def load(case: str) -> list[ActualLoad]:
     return parse_load(raw_response(DocumentType.ACTUAL_LOAD, body, DAYS[case]))
 
 
+def load_forecast(case: str) -> list[LoadForecast]:
+    body = (GENERATED / f"load_forecast_{case}.xml").read_bytes()
+    return parse_load_forecast(raw_response(DocumentType.LOAD_FORECAST, body, DAYS[case]))
+
+
 def generation(case: str) -> list[GenerationPerType]:
     body = (GENERATED / f"generation_{case}.xml").read_bytes()
     raw = raw_response(DocumentType.GENERATION_PER_TYPE, body, DAYS[case], Zone.IT_SICILY)
@@ -61,6 +72,8 @@ def quarter_hours(day: date) -> list[datetime]:
         (prices, "dst_autumn"),
         (load, "recent"),
         (load, "dst_autumn"),
+        (load_forecast, "recent"),
+        (load_forecast, "dst_spring"),
     ],
     ids=lambda value: getattr(value, "__name__", value),
 )

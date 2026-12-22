@@ -5,7 +5,7 @@ Changing a schema here needs a migration: see ADR 0006.
 
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Protocol
@@ -39,6 +39,8 @@ class Row(Protocol):
     def zone(self) -> Zone: ...
     @property
     def ts_utc(self) -> datetime: ...
+    @property
+    def ingested_at(self) -> datetime: ...
 
 
 @dataclass(frozen=True)
@@ -64,6 +66,8 @@ class BronzeTable:
     name: str
     columns: Mapping[str, PrimitiveType]
     optional: frozenset[str] = frozenset()
+    # Whether a row fetched again keeps the ingested_at of its first fetch: when it first arrived.
+    keeps_first_arrival: bool = False
 
     @property
     def identifier(self) -> tuple[str, str]:
@@ -120,6 +124,13 @@ DAY_AHEAD_PRICES = BronzeTable(
     optional=frozenset({"auction_sequence"}),
 )
 ACTUAL_LOAD = BronzeTable("actual_load", {**_ENTSOE_COLUMNS, "load_mw": DecimalType(18, 5)})
+# ingested_at is when the forecast reached us: the price forecast uses it as the forecast's
+# arrival, so a day is fetched until it has data, and never again (ADR 0016).
+LOAD_FORECAST = BronzeTable(
+    "load_forecast",
+    {**_ENTSOE_COLUMNS, "load_forecast_mw": DecimalType(18, 5)},
+    keeps_first_arrival=True,
+)
 GENERATION_PER_TYPE = BronzeTable(
     "generation_per_type",
     {
@@ -140,8 +151,26 @@ def replace_days(catalog: Catalog, table: BronzeTable, rows: Sequence[Row]) -> N
     """
     if not rows:
         return
-    data = _to_arrow(table, rows)
-    _open(catalog, table).overwrite(data, overwrite_filter=_covered_by(rows))
+    iceberg = _open(catalog, table)
+    covered = _covered_by(rows)
+    if table.keeps_first_arrival:
+        rows = _with_first_arrival(iceberg, covered, rows)
+    iceberg.overwrite(_to_arrow(table, rows), overwrite_filter=covered)
+
+
+def _with_first_arrival(iceberg: Table, covered: str, rows: Sequence[Row]) -> list[Row]:
+    """The rows, each with the earliest ingested_at that the table or the new fetch has for it."""
+    stored = iceberg.scan(row_filter=covered, selected_fields=("zone", "ts_utc", "ingested_at"))
+    first = {
+        (row["zone"], row["ts_utc"]): row["ingested_at"] for row in stored.to_arrow().to_pylist()
+    }
+    kept = []
+    for row in rows:
+        earlier = first.get((row.zone.name, row.ts_utc))
+        if earlier and earlier < row.ingested_at:
+            row = replace(row, ingested_at=earlier)  # type: ignore[type-var]  # rows are dataclasses
+        kept.append(row)
+    return kept
 
 
 def _open(catalog: Catalog, table: BronzeTable) -> Table:

@@ -11,11 +11,18 @@ SOURCE = "entsoe"
 
 
 class DocumentType(StrEnum):
-    """The datasets we fetch, as ENTSO-E document types."""
+    """The datasets we fetch. The value names the landing folder: the ENTSO-E document type, and
+    its process type where two datasets share a document type."""
 
     DAY_AHEAD_PRICES = "A44"
     ACTUAL_LOAD = "A65"
     GENERATION_PER_TYPE = "A75"
+    LOAD_FORECAST = "A65_A01"  # the TSO's day-ahead total load forecast
+
+    @property
+    def code(self) -> str:
+        """The ENTSO-E document type."""
+        return self.value.split("_")[0]
 
 
 class Direction(StrEnum):
@@ -51,6 +58,13 @@ class ActualLoad(Observation):
     """Actual total load."""
 
     load_mw: Decimal
+
+
+@dataclass(frozen=True, kw_only=True)
+class LoadForecast(Observation):
+    """The TSO's day-ahead forecast of total load, published the day before."""
+
+    load_forecast_mw: Decimal
 
 
 @dataclass(frozen=True, kw_only=True)

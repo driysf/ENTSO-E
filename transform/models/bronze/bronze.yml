@@ -25,6 +25,10 @@ sources:
         description: Actual total load per zone and quarter-hour.
       - name: generation_per_type
         description: Actual generation and consumption per zone, production type and quarter-hour.
+      - name: load_forecast
+        description: >
+          The TSO's day-ahead forecast of total load per zone and quarter-hour (ENTSO-E A65, process type A01).
+          ingested_at is when it reached us: each day is fetched until it has data, then never again (ADR 0016).
       - name: meter_readings
         description: >
           Smart-meter and inverter events that passed the contract and arrived on time, written by the Spark

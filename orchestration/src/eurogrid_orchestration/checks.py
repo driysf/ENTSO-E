@@ -30,6 +30,7 @@ from eurogrid_ingestion.bronze import (
     ACTUAL_LOAD,
     DAY_AHEAD_PRICES,
     GENERATION_PER_TYPE,
+    LOAD_FORECAST,
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
@@ -286,7 +287,14 @@ FRESHNESS = [
         zone_column=None,
     ),
 ]
-BRONZE = [DAY_AHEAD_PRICES, ACTUAL_LOAD, GENERATION_PER_TYPE, WEATHER_OBSERVED, WEATHER_FORECAST]
+BRONZE = [
+    DAY_AHEAD_PRICES,
+    ACTUAL_LOAD,
+    GENERATION_PER_TYPE,
+    LOAD_FORECAST,
+    WEATHER_OBSERVED,
+    WEATHER_FORECAST,
+]
 
 _SEVERITY = {Status.WARN: AssetCheckSeverity.WARN, Status.FAIL: AssetCheckSeverity.ERROR}
 

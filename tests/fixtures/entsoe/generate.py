@@ -25,6 +25,8 @@ FIXTURES = {
     "load_recent": "recent_actual_load_it_north",
     "load_dst_autumn": "dst_autumn_actual_load_it_north",
     "generation_recent": "recent_generation_per_type_it_sicily",  # storage both ways
+    "load_forecast_recent": "recent_load_forecast_it_north",
+    "load_forecast_dst_spring": "dst_spring_load_forecast_it_north",
 }
 VALUE = re.compile(rb"<(price\.amount|quantity)>([^<]*)</\1>")
 

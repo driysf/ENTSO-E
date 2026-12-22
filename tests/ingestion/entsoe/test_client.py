@@ -54,7 +54,21 @@ def test_each_dataset_sends_its_own_query(landing: LandingArea) -> None:
             **period,
         },
         {"documentType": "A75", "processType": "A16", "in_Domain": ZONE.value, **period},
+        {
+            "documentType": "A65",
+            "processType": "A01",  # day ahead, not realised
+            "outBiddingZone_Domain": ZONE.value,
+            **period,
+        },
     ]
+
+
+def test_the_load_forecast_lands_apart_from_the_actual_load(landing: LandingArea) -> None:
+    raw = client(FakeApi(httpx.Response(200, content=b"<any/>")), landing).fetch(
+        DocumentType.LOAD_FORECAST, ZONE, DAY
+    )
+    assert raw.dataset == "A65_A01"
+    assert DocumentType.LOAD_FORECAST.code == DocumentType.ACTUAL_LOAD.code == "A65"
 
 
 def test_the_response_is_landed_even_if_it_makes_no_sense(landing: LandingArea) -> None:

@@ -3,11 +3,15 @@
 Every day, each dataset fetches its last few days. Once a week, the ENTSO-E datasets also fetch the
 last 60 days, for data that arrives later still, like generation missing on 2026-11-19 (ADR 0006).
 
+The load forecast is different: it is fetched until tomorrow's has arrived, and the time it arrived
+is what the price forecast may use (ADR 0016).
+
 All are on. The ENTSO-E ones skip their runs while no token is set, instead of failing every day.
 """
 
 import os
-from datetime import UTC, timedelta
+from datetime import UTC, date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from dagster import (
     AssetsDefinition,
@@ -20,7 +24,11 @@ from dagster import (
     define_asset_job,
     schedule,
 )
+from eurogrid_ingestion.bronze import LOAD_FORECAST
+from eurogrid_ingestion.catalog import CatalogSettings, connect
 from eurogrid_ingestion.days import DayRange, group_days
+from eurogrid_ingestion.zones import Zone
+from pyiceberg.catalog import Catalog
 
 from eurogrid_orchestration import assets
 
@@ -30,6 +38,10 @@ RANGE_END_TAG = "dagster/asset_partition_range_end"
 TOKEN = "ENTSOE_API_TOKEN"  # noqa: S105 - the name of the variable, not a token
 PRICES_CRON = "30 15 * * *"  # tomorrow's prices appeared at about 14:00 UTC (ADR 0006)
 WEEKLY_CRON = "0 4 * * 0"  # Sundays, before the daily runs
+# Every half hour from 05:00 to 13:30 UTC, until tomorrow's load forecast is in: it is due by 10:00
+# Rome time, the price forecast's issue time (ADR 0016).
+LOAD_FORECAST_CRON = "*/30 5-13 * * *"
+ROME = ZoneInfo("Europe/Rome")
 
 # One job per bronze asset, shared by its schedules.
 JOBS = {
@@ -82,6 +94,50 @@ def trailing_schedule(
     return refresh
 
 
+def has_forecast_of(catalog: Catalog, delivery: date) -> bool:
+    """Whether every zone has every quarter-hour of the Rome day `delivery` in bronze."""
+    if not catalog.table_exists(LOAD_FORECAST.identifier):
+        return False
+    start = datetime.combine(delivery, datetime.min.time(), tzinfo=ROME).astimezone(UTC)
+    end = datetime.combine(delivery + timedelta(days=1), datetime.min.time(), tzinfo=ROME)
+    quarters = (end.astimezone(UTC) - start) // timedelta(minutes=15)
+    window = f"ts_utc >= '{start.isoformat()}' and ts_utc < '{end.astimezone(UTC).isoformat()}'"
+    scan = catalog.load_table(LOAD_FORECAST.identifier).scan(
+        row_filter=window, selected_fields=("zone", "ts_utc")
+    )
+    seen: dict[str, set[datetime]] = {}
+    for row in scan.to_arrow().to_pylist():
+        seen.setdefault(row["zone"], set()).add(row["ts_utc"])
+    return len(seen) == len(Zone) and all(len(times) == quarters for times in seen.values())
+
+
+@schedule(
+    name="load_forecast_until_it_arrives",
+    job=JOBS["load_forecast"],
+    cron_schedule=LOAD_FORECAST_CRON,
+    execution_timezone="UTC",
+    default_status=DefaultScheduleStatus.RUNNING,
+)
+def load_forecast_until_it_arrives(
+    context: ScheduleEvaluationContext,
+) -> RunRequest | SkipReason:
+    """Fetch today and tomorrow (UTC), which hold tomorrow's Rome day, until it is complete.
+
+    Fetching only until then keeps the arrival times true; a refetch would keep them anyway.
+    """
+    if not os.environ.get(TOKEN):
+        return SkipReason(f"{TOKEN} is not set")
+    today = context.scheduled_execution_time.astimezone(UTC).date()
+    tomorrow = today + timedelta(days=1)
+    if has_forecast_of(connect(CatalogSettings.from_env()), tomorrow):
+        return SkipReason(f"The load forecast of {tomorrow} is in")
+    moment = context.scheduled_execution_time.astimezone(UTC)
+    return RunRequest(
+        run_key=f"{moment:%Y-%m-%d %H:%M}",
+        tags={RANGE_START_TAG: str(today), RANGE_END_TAG: str(tomorrow)},
+    )
+
+
 SCHEDULES = [
     trailing_schedule(
         assets.day_ahead_prices, cron=PRICES_CRON, first_day=-7, last_day=1, needs_env=TOKEN
@@ -106,4 +162,5 @@ SCHEDULES = [
         )
         for asset in (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type)
     ),
+    load_forecast_until_it_arrives,
 ]

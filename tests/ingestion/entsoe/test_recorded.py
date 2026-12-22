@@ -27,13 +27,17 @@ PARSE: dict[DocumentType, Callable[[RawResponse], Sequence[Observation]]] = {
     DocumentType.DAY_AHEAD_PRICES: parser.parse_prices,
     DocumentType.ACTUAL_LOAD: parser.parse_load,
     DocumentType.GENERATION_PER_TYPE: parser.parse_generation,
+    DocumentType.LOAD_FORECAST: parser.parse_load_forecast,
 }
+# Datasets that share a document type differ by process type.
+BY_PROCESS = {("A65", "A01"): DocumentType.LOAD_FORECAST}
 
 
 def recording(meta_path: Path) -> tuple[int, RawResponse]:
     meta = json.loads(meta_path.read_text())
     params = meta["params"]
-    document_type = DocumentType(params["documentType"])
+    code = params["documentType"]
+    document_type = BY_PROCESS.get((code, params.get("processType")), DocumentType(code))
     zone = next(zone for zone in Zone if zone.value in params.values())
     first = datetime.strptime(params["periodStart"] + "+0000", "%Y%m%d%H%M%z").date()
     end = datetime.strptime(params["periodEnd"] + "+0000", "%Y%m%d%H%M%z").date()

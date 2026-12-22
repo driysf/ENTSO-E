@@ -11,6 +11,7 @@ from eurogrid_ingestion.bronze import (
     ACTUAL_LOAD,
     DAY_AHEAD_PRICES,
     GENERATION_PER_TYPE,
+    LOAD_FORECAST,
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
@@ -85,6 +86,14 @@ def create_entsoe(db: duckdb.DuckDBPyConnection) -> None:
         db,
         ACTUAL_LOAD,
         [{"zone": zone, "ts_utc": ts, "load_mw": Decimal(1000)} | common for zone, ts in quarters],
+    )
+    create_table(
+        db,
+        LOAD_FORECAST,
+        [
+            {"zone": zone, "ts_utc": ts, "load_forecast_mw": Decimal(1000)} | common
+            for zone, ts in quarters
+        ],
     )
     create_table(
         db,

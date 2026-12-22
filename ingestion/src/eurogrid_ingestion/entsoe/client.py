@@ -105,4 +105,6 @@ def _dataset_params(document_type: DocumentType, zone: Zone) -> dict[str, str]:
             extra = {"processType": "A16", "outBiddingZone_Domain": code}
         case DocumentType.GENERATION_PER_TYPE:
             extra = {"processType": "A16", "in_Domain": code}
-    return {"documentType": document_type.value, **extra}
+        case DocumentType.LOAD_FORECAST:
+            extra = {"processType": "A01", "outBiddingZone_Domain": code}  # A01: day ahead
+    return {"documentType": document_type.code, **extra}

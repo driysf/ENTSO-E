@@ -15,6 +15,7 @@ from eurogrid_ingestion.entsoe.models import (
     Direction,
     DocumentType,
     GenerationPerType,
+    LoadForecast,
 )
 from eurogrid_ingestion.landing import RawResponse
 
@@ -88,6 +89,25 @@ def parse_load(raw: RawResponse) -> list[ActualLoad]:
                 is_filled=point.is_filled,
                 ingested_at=raw.fetched_at,
                 load_mw=point.value,
+            )
+            for point in _points(series, raw, "quantity")
+        ]
+    return rows
+
+
+def parse_load_forecast(raw: RawResponse) -> list[LoadForecast]:
+    """Parse the day-ahead forecast of total load."""
+    rows = []
+    for series in _time_series(raw, DocumentType.LOAD_FORECAST):
+        _require_megawatts(series)
+        rows += [
+            LoadForecast(
+                zone=raw.zone,
+                ts_utc=point.ts_utc,
+                resolution_minutes=point.resolution_minutes,
+                is_filled=point.is_filled,
+                ingested_at=raw.fetched_at,
+                load_forecast_mw=point.value,
             )
             for point in _points(series, raw, "quantity")
         ]

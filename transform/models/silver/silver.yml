@@ -145,6 +145,33 @@ models:
       - name: is_filled
         description: The source left the quarter-hour out because its price equals the previous one.
 
+  - name: load_forecast_hourly
+    description: >
+      The TSO's day-ahead load forecast per zone and UTC hour, the mean of its quarter-hours; hours it does not cover in
+      full are left out (ADR 0016).
+    data_tests:
+      - unique_rows:
+          arguments: { columns: [zone, ts_utc] }
+    columns:
+      - name: zone
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [IT_NORTH, IT_CENTRE_NORTH, IT_CENTRE_SOUTH, IT_SOUTH, IT_CALABRIA, IT_SICILY, IT_SARDINIA]
+      - name: ts_utc
+        description: Start of the hour.
+        data_tests: [not_null]
+      - name: load_forecast_mw
+        description: Mean forecast load over the hour, in MW.
+        data_tests:
+          - not_null
+          - between:
+              arguments: { min: 0, max: 60000 }
+      - name: arrived_at
+        description: When the forecast reached the lakehouse (the latest fetch of its quarter-hours).
+        data_tests: [not_null]
+
   - name: actual_load_15min
     description: Actual total load per zone and UTC quarter-hour.
     data_tests:

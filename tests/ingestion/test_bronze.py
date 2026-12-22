@@ -1,14 +1,17 @@
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from eurogrid_ingestion.bronze import (
+    LOAD_FORECAST,
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
     SchemaMismatchError,
     replace_days,
 )
+from eurogrid_ingestion.entsoe.models import LoadForecast
 from eurogrid_ingestion.open_meteo.models import ObservedWeather
 from eurogrid_ingestion.zones import Zone
 from pyiceberg.catalog import Catalog
@@ -110,3 +113,29 @@ def test_a_schema_change_without_a_migration_is_refused(catalog: Catalog) -> Non
 def test_rows_of_another_type_are_refused(catalog: Catalog) -> None:
     with pytest.raises(SchemaMismatchError, match="weather_forecast and ObservedWeather differ"):
         replace_days(catalog, WEATHER_FORECAST, [ROW])
+
+
+def forecast_rows(day: int, fetched_hour: int, mw: int, hours: int = 24) -> list[LoadForecast]:
+    fetched = datetime(2026, 1, day - 1, fetched_hour, tzinfo=UTC)
+    return [
+        LoadForecast(
+            zone=Zone.IT_NORTH,
+            ts_utc=datetime(2026, 1, day, hour, tzinfo=UTC),
+            resolution_minutes=60,
+            is_filled=False,
+            ingested_at=fetched,
+            load_forecast_mw=Decimal(mw),
+        )
+        for hour in range(hours)
+    ]
+
+
+def test_the_load_forecast_keeps_when_each_row_first_arrived(catalog: Catalog) -> None:
+    """Fetched again, the rows take the new values but keep the time they first arrived."""
+    replace_days(catalog, LOAD_FORECAST, forecast_rows(15, 7, 100, hours=12))
+    replace_days(catalog, LOAD_FORECAST, forecast_rows(15, 9, 200))
+
+    rows = catalog.load_table(LOAD_FORECAST.identifier).scan().to_arrow().to_pylist()
+    arrived = {row["ts_utc"].hour: row["ingested_at"].hour for row in rows}
+    assert arrived == {hour: 7 if hour < 12 else 9 for hour in range(24)}
+    assert {row["load_forecast_mw"] for row in rows} == {Decimal(200)}

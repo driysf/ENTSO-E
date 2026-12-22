@@ -196,6 +196,7 @@ def test_every_bronze_table_and_gold_table_has_a_check() -> None:
         ("bronze", "day_ahead_prices"),
         ("bronze", "actual_load"),
         ("bronze", "generation_per_type"),
+        ("bronze", "load_forecast"),
         ("bronze", "weather_observed"),
         ("bronze", "weather_forecast"),
         ("gold", "zone_hourly"),

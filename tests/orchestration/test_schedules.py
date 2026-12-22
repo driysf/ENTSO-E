@@ -1,4 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
+from typing import Any
 
 import pytest
 from dagster import (
@@ -7,9 +9,12 @@ from dagster import (
     RunRequest,
     build_schedule_context,
 )
+from eurogrid_ingestion.bronze import LOAD_FORECAST, replace_days
 from eurogrid_ingestion.days import DayRange
+from eurogrid_ingestion.entsoe.models import LoadForecast
 from eurogrid_ingestion.landing import LandingArea, RawResponse
 from eurogrid_ingestion.zones import Zone
+from eurogrid_orchestration import schedules
 from eurogrid_orchestration.definitions import defs
 from eurogrid_orchestration.schedules import RANGE_END_TAG, RANGE_START_TAG, SCHEDULES
 from pyiceberg.catalog import Catalog
@@ -37,7 +42,7 @@ def tick(name: str) -> RunRequest:
 
 
 def test_every_schedule_is_on_by_default() -> None:
-    assert len(SCHEDULES) == 8
+    assert len(SCHEDULES) == 9
     assert {s.default_status for s in SCHEDULES} == {DefaultScheduleStatus.RUNNING}
 
 
@@ -113,3 +118,61 @@ def test_a_scheduled_run_fetches_every_day_of_its_window(
 
     assert result.success
     assert fetched == {date(2026, 12, 7) + timedelta(days=offset) for offset in range(7)}
+
+
+# The load forecast: fetched every half hour before the price forecast, until tomorrow is in.
+MORNING = datetime(2026, 12, 22, 7, 30, tzinfo=UTC)
+
+
+def load_forecast(catalog: Catalog, delivery: date, zones: list[Zone], quarters: int = 0) -> None:
+    """The Rome day `delivery` in bronze, for `zones`, with `quarters` fewer at the end."""
+    start = datetime(delivery.year, delivery.month, delivery.day, tzinfo=UTC) - timedelta(hours=1)
+    times = [start + n * timedelta(minutes=15) for n in range(96 - quarters)]
+    rows = [
+        LoadForecast(
+            zone=zone,
+            ts_utc=ts,
+            resolution_minutes=15,
+            is_filled=False,
+            ingested_at=MORNING,
+            load_forecast_mw=Decimal(1000),
+        )
+        for zone in zones
+        for ts in times
+    ]
+    replace_days(catalog, LOAD_FORECAST, rows)
+
+
+def load_forecast_tick(catalog: Catalog, monkeypatch: pytest.MonkeyPatch) -> Any:
+    monkeypatch.setattr(schedules, "connect", lambda _: catalog)
+    monkeypatch.setenv("ICEBERG_CATALOG_URI", "unused")
+    monkeypatch.setenv("ICEBERG_WAREHOUSE", "unused")
+    context = build_schedule_context(scheduled_execution_time=MORNING)
+    return defs.resolve_schedule_def("load_forecast_until_it_arrives").evaluate_tick(context)
+
+
+def test_the_load_forecast_is_fetched_until_tomorrow_is_complete(
+    catalog: Catalog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schedule = defs.resolve_schedule_def("load_forecast_until_it_arrives")
+    assert schedule.cron_schedule == "*/30 5-13 * * *"
+
+    (request,) = load_forecast_tick(catalog, monkeypatch).run_requests  # nothing yet
+    assert (request.tags[RANGE_START_TAG], request.tags[RANGE_END_TAG]) == (
+        "2026-12-22",
+        "2026-12-23",
+    )
+    load_forecast(catalog, date(2026, 12, 23), list(Zone)[:-1])  # a zone missing
+    assert load_forecast_tick(catalog, monkeypatch).run_requests
+    load_forecast(catalog, date(2026, 12, 23), list(Zone), quarters=1)  # a quarter-hour missing
+    assert load_forecast_tick(catalog, monkeypatch).run_requests
+
+    load_forecast(catalog, date(2026, 12, 23), list(Zone))
+    result = load_forecast_tick(catalog, monkeypatch)
+    assert not result.run_requests
+    assert result.skip_message == "The load forecast of 2026-12-23 is in"
+
+
+def test_a_25_hour_day_needs_100_quarter_hours(catalog: Catalog) -> None:
+    load_forecast(catalog, date(2026, 10, 25), list(Zone))  # only 96
+    assert not schedules.has_forecast_of(catalog, date(2026, 10, 25))

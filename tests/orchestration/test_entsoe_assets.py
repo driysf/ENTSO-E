@@ -54,6 +54,13 @@ class OneZoneClient:
         (assets.day_ahead_prices, "prices_recent", Zone.IT_NORTH, parser.parse_prices, "price"),
         (assets.actual_load, "load_recent", Zone.IT_NORTH, parser.parse_load, "load_mw"),
         (
+            assets.load_forecast,
+            "load_forecast_recent",
+            Zone.IT_NORTH,
+            parser.parse_load_forecast,
+            "load_forecast_mw",
+        ),
+        (
             assets.generation_per_type,
             "generation_recent",
             Zone.IT_SICILY,
@@ -100,11 +107,16 @@ def test_a_day_ends_up_in_iceberg_as_parsed(
     assert sorted(map(key, stored), key=order) == sorted(map(key, expected), key=order)
 
 
-ENTSOE_ASSETS = (assets.day_ahead_prices, assets.actual_load, assets.generation_per_type)
+ENTSOE_ASSETS = (
+    assets.day_ahead_prices,
+    assets.actual_load,
+    assets.generation_per_type,
+    assets.load_forecast,
+)
 
 
 def test_one_entsoe_run_at_a_time_fetches_30_days() -> None:
-    """One shared pool keeps the request rate of all three under the token's limit."""
+    """One shared pool keeps the request rate of all four under the token's limit."""
     for asset in ENTSOE_ASSETS:
         assert asset.op.pool == "entsoe_api"
         assert asset.backfill_policy is not None

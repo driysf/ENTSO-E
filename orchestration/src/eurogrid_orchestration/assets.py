@@ -22,6 +22,7 @@ from eurogrid_ingestion.bronze import (
     ACTUAL_LOAD,
     DAY_AHEAD_PRICES,
     GENERATION_PER_TYPE,
+    LOAD_FORECAST,
     WEATHER_FORECAST,
     WEATHER_OBSERVED,
     BronzeTable,
@@ -228,6 +229,24 @@ generation_per_type = bronze_asset(
     retry_policy=ENTSOE_RETRY_POLICY,
 )
 
+load_forecast = bronze_asset(
+    LOAD_FORECAST,
+    source=entsoe.SOURCE,
+    dataset=entsoe.DocumentType.LOAD_FORECAST,
+    parse=lambda raw: Parsed(entsoe_parser.parse_load_forecast(raw)),
+    partitions_def=DAYS_UP_TO_TOMORROW,
+    description=(
+        "The TSO's day-ahead forecast of total load per zone and quarter-hour, published the day "
+        "before. A row fetched again keeps the time it first arrived (ingested_at), which the "
+        "price forecast treats as its publication (ADR 0016)."
+    ),
+    days_per_request=ENTSOE_DAYS_PER_REQUEST,
+    days_per_run=ENTSOE_DAYS_PER_REQUEST,
+    parallel_requests=ENTSOE_PARALLEL_REQUESTS,
+    pool=ENTSOE_POOL,
+    retry_policy=ENTSOE_RETRY_POLICY,
+)
+
 weather_observed = bronze_asset(
     WEATHER_OBSERVED,
     source=open_meteo.SOURCE,
@@ -255,6 +274,7 @@ ASSETS = [
     day_ahead_prices,
     actual_load,
     generation_per_type,
+    load_forecast,
     weather_observed,
     weather_forecast,
 ]
