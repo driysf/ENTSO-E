@@ -2,7 +2,7 @@ COMPOSE := docker compose --env-file .env -f infra/docker/docker-compose.yml
 STREAMING := kafka kafka-topics simulator bronze-stream
 
 .DEFAULT_GOAL := help
-.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots backtest backtest-compare mlflow mlflow-down up down clean logs
+.PHONY: help setup lint format test test-spark test-recorded record-entsoe entsoe-fixtures smoke stream stream-down replay stream-smoke soak soak-replay dbt-parse dbt-build dashboard dashboard-down dashboard-screenshots backtest backtest-compare mlflow mlflow-down retrain up down clean logs
 
 help: ## List the available commands
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "%-12s %s\n", $$1, $$2}'
@@ -105,6 +105,9 @@ mlflow: up ## Start the MLflow UI on http://127.0.0.1:5000
 
 mlflow-down: ## Stop the MLflow UI; runs and artifacts are kept
 	$(COMPOSE) --profile mlflow rm --stop --force mlflow
+
+retrain: up ## Retrain the price model now, as the monthly job does: the first run makes the champion
+	$(COMPOSE) exec dagster-code dagster asset materialize --select ml/price_model -m eurogrid_orchestration.definitions
 
 HOURS ?= 10
 REFETCH_AFTER ?= 3

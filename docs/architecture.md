@@ -60,9 +60,18 @@ price limits, known source gaps) are CSV files in `transform/reference`.
 | `generation_mix_hourly` | Zone, hour and fuel group |
 | `national_hourly` | Hour, for Italy, with a load-weighted price proxy |
 | `price_vs_renewable_share` | Zone or Italy, month and tenth of the renewable share |
+| `price_forecast` | Zone and hour of a delivery day: the forecast, its model version and both baselines (Python, not dbt) |
+| `price_forecast_evaluation` | The same, with the price that cleared (Python, not dbt) |
 
 Details: [silver weather](adr/0007-silver-weather.md), [ENTSO-E silver and gold](adr/0011-entsoe-silver-gold.md),
 [silver meter readings](adr/0013-silver-meter-readings.md).
+
+## Price forecast
+At 10:00 Rome time each day, Dagster forecasts tomorrow's price per zone and hour with the champion model of MLflow's
+registry, from what the sources had published by then, and writes `gold.price_forecast`. When the day's prices arrive,
+`gold.price_forecast_evaluation` puts them next to the forecast, and a check warns when the 14-day skill against last
+week drops below 0. On the first of each month a retraining registers a new model version, which becomes the champion
+only if it is no worse on the month just ended. Details: [spec](ml-spec.md), [ADR 0015](adr/0015-day-ahead-price-forecast.md).
 
 ## Streaming
 ```mermaid

@@ -90,6 +90,27 @@ GenAI features, at about 190 MB each, and broke its 768 MB cap on the first page
 Italian holidays are computed in code (fixed dates and Easter) rather than with a holidays package. The training
 runs in a container on the Compose network, like dbt, because the lakehouse is reachable from there.
 
+### In production: Dagster, MLflow's registry, and the live days as the test set
+- **The daily forecast** runs at 10:00 in the schedule's `Europe/Rome` timezone, not at a fixed UTC hour, so the issue
+  time stays 10:00 across the clock changes. It writes `gold.price_forecast`, one partition per delivery day, replaced
+  on rerun, with the model version and both baselines on every row. The partitions are UTC days keyed by the Rome
+  delivery date, because Dagster maps partitions only within one timezone: delivery day D then reads the UTC days
+  D-1 and D of `gold.zone_hourly`. The table is written from Python with PyIceberg, like bronze, since no dbt model
+  computes it.
+- **The evaluation** reruns whenever the forecast or the day's prices change, and writes only when every hour has its
+  price. Its check warns when the skill against last week over 14 days drops below 0: a model that loses to last
+  week's price is broken. The skill against yesterday is in the check's result but does not warn: on weekdays it
+  hovers around 0, so it would warn every week.
+- **The champion** is the version of the registered model `day-ahead-price` that has MLflow's `champion` alias. The
+  monthly retraining compares models that have both never seen the month just ended: the candidate trained before
+  it, as in the backtest, and the champion, trained a month earlier. The version it registers is the same recipe
+  refit up to the end of that month, which is what forecasts next; it is registered either way, and becomes the
+  champion only if the candidate is no worse. The decision, its reason and both scores are tags of the version. A
+  champion older than one month (if a retraining was missed) is still judged fairly: it has not seen the month either.
+- **From now on, the live forecasts are the fresh test set.** The validation window and the holdout have served their
+  purpose; changes such as the TSO load forecast (A65) or a gas price are judged on months after 23 December 2026, the
+  first live day, against the champion on the same days.
+
 ## Measured
 On the lakehouse of 22 December 2026 (2025-01-01 to 2026-12-22), in the `ml` container:
 
@@ -110,6 +131,9 @@ First backtest (raw price, first features):
   biased low from June to October); hours at zero price; and the 18 % of hours whose price moved most from the day
   before, which carry 42 % of the error. A gas price, the TSO load forecast and a target relative to recent prices
   are the first things to try.
+
+In Dagster (22 December 2026): the first retraining took 68 s, and the code server's container peaked at 1.5 GiB while
+it ran in it (0.3 GiB idle). A daily forecast takes 17 s.
 
 Chosen model (change from yesterday, new features), after the selection above:
 
@@ -140,7 +164,13 @@ Chosen model (change from yesterday, new features), after the selection above:
   `dagster`, about 0.45 GB more each, and the test image. The base image installs every other member (ADR 0001), so
   the dashboard, simulator and Spark images stay as they were. Since `ml` and `dagster` install it each, the images
   take about 0.45 GB more in all than when it was in the base image.
-- `.env` needs a third SeaweedFS key, `ML_S3_ACCESS_KEY` and `ML_S3_SECRET_KEY`.
+- `.env` needs a third SeaweedFS key, `ML_S3_ACCESS_KEY` and `ML_S3_SECRET_KEY`. Dagster has it too, and the
+  MLflow volume, so its runs can read and register models.
+- The orchestration member depends on the ml member, so the base image now installs only what the dashboard,
+  simulator and Spark images run (the dashboard, ingestion and streaming members): those images lost Dagster and dbt
+  as well, about 0.5 GB each.
+- A fresh stack has no champion: `make retrain` makes the first one, and until then the daily forecast fails, which
+  the run-failure email reports.
 - Known limits, stated rather than fixed now:
   - No gas price (TTF, PSV), the main driver of Italian prices; lagged prices capture it only in part and late.
   - No TSO day-ahead load forecast (ENTSO-E A65, process type A01); the lagged load stands in for it. It is the

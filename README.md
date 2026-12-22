@@ -219,7 +219,14 @@ make backtest            # walk-forward backtest of the chosen model on the vali
 make backtest-compare    # every variant on the validation window, about 10 minutes
 make mlflow              # the MLflow UI on http://127.0.0.1:5000, to browse the runs
 make mlflow-down         # stop it; runs and artifacts are kept
+make retrain             # train and register the model now; the first run makes the "champion"
 ```
+
+In production, Dagster forecasts tomorrow at 10:00 Rome time with the champion of MLflow's model registry and writes
+`gold.price_forecast`, with the model version and both baselines on every row. When the prices arrive,
+`gold.price_forecast_evaluation` scores it, and a check warns by email when the skill against last week, over 14 days,
+drops below 0. On the first of each month a retraining registers a new version, which becomes the champion only if it
+is no worse on the month just ended. Until `make retrain` has made the first champion, the daily forecast fails.
 
 One LightGBM model covers every zone. Before each test month it is retrained on every day before it. Runs go to
 MLflow (SQLite on a volume, artifacts in the SeaweedFS bucket `mlflow`); the UI is not part of `make up`, and uses

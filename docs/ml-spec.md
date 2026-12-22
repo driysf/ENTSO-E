@@ -97,6 +97,25 @@ Every backtest is one MLflow run, with one nested run per test month: the parame
 counts, the metrics, the feature importance (gain) and the model. MLflow keeps runs in SQLite and artifacts in the
 SeaweedFS bucket `mlflow`; its UI is an on-demand container (`make mlflow`), not part of `make up` (ADR 0015).
 
+## In production
+- **Daily forecast** (`gold.price_forecast`): a Dagster schedule at 10:00 in the `Europe/Rome` timezone, so the issue
+  time follows the clock changes, forecasts tomorrow with the champion model. One partition per delivery day, replaced
+  on rerun. Every row has the zone, the hour (UTC start), the delivery day, the issue time, the model version, the
+  forecast, both baselines and when it was made: a forecast made after its issue time (a late run, a backfill) uses
+  the same as-of inputs, but is not a live forecast. A model never forecasts a day it was trained on.
+- **Evaluation** (`gold.price_forecast_evaluation`): re-run when the forecast or the day's prices change, and written
+  once every hour of the day has its price. Its check warns when the skill against last week over the last 14
+  evaluated days is below 0 (from 7 days on). The skill against yesterday is reported in the check but does not warn:
+  on weekdays it hovers around 0.
+- **Monthly retraining** (`ml/price_model`, the 1st at 06:00 Rome): judged on the month just ended, M. The candidate is
+  the chosen variant trained on every day before M, as the backtest trains; the champion was trained before M too, so
+  both see M for the first time. A new version, the candidate's recipe refit on every day up to the end of M, is
+  registered either way, and takes the `champion` alias only if the candidate's MAE on M is no worse than the
+  champion's. A second run in the same month changes nothing.
+- **The live forecasts are the fresh test set.** From the first live day (23 December 2026) on, they are scored on
+  months that no choice has seen. Future changes, such as the TSO load forecast (A65) or a gas price, are judged on
+  those new months, not on the validation window or the holdout again.
+
 ## Known limits
 Stated, not fixed now:
 - **No gas price.** TTF and PSV set the price of the marginal gas plant most hours and are the main driver of Italian

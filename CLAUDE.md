@@ -83,6 +83,7 @@ tests/            # unit + integration tests mirroring the package layout
   `WINDOW=holdout` is run once, after the choice (ADR 0015)
 - `make backtest-compare`: backtest every variant of the price forecast on the validation window
 - `make mlflow` / `make mlflow-down`: start/stop the MLflow UI on 127.0.0.1:5000
+- `make retrain`: retrain the price model now, as the monthly job does (the first run makes the champion)
 Keep the Makefile up to date whenever a new routine command is introduced.
 
 ## Rules for working in this repo
